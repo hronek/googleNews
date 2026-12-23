@@ -1,0 +1,291 @@
+package cz.mojezpravy;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Rect;
+import android.net.Uri;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+/** Nastavení, seznam zpráv k zobrazení, uložené náhledy a zmenšené obrázky. */
+final class Uloziste {
+    private static final long PLATNOST_MS = 7 * 24 * 3600_000L;
+    /** Rozměr uložených obrázků, menší mají stejný poměr stran. */
+    static final int SIRKA = 1000, VYSKA = 563;
+    private static final int NEJMENSI_SIRKA = 200;
+
+    /** Jedna karta ve widgetu. */
+    static final class Karta {
+        String id, titulek, zdroj, odkaz, perex = "", obrazek = "";
+        long cas;
+    }
+
+    /** Uložený výsledek zjišťování náhledu. */
+    static final class Ulozeny {
+        /** Adresa vydavatele, prázdná dokud ji Google nevydal. */
+        String url = "";
+        String perex = "", obrazek = "";
+        long cas = System.currentTimeMillis();
+        /** Kolikrát se náhled nepodařilo zjistit. */
+        int pokusy;
+        /** Už se znovu nezjišťuje: náhled je stažený, nebo se ani napotřetí nepovedl. */
+        boolean hotovy;
+
+        void nepovedlSe() {
+            hotovy = ++pokusy >= 3;
+        }
+    }
+
+    private final Context ctx;
+    private final SharedPreferences p;
+
+    Uloziste(Context ctx) {
+        this.ctx = ctx.getApplicationContext();
+        p = this.ctx.getSharedPreferences("nastaveni", Context.MODE_PRIVATE);
+    }
+
+    // ---------------------------------------------------------------- nastavení
+
+    Set<String> rubriky() {
+        return new HashSet<>(p.getStringSet("rubriky", new HashSet<>(Arrays.asList("HLAVNI", "NATION", "WORLD"))));
+    }
+
+    String temata() {
+        return p.getString("temata", "");
+    }
+
+    String skryte() {
+        return p.getString("skryte", "");
+    }
+
+    boolean iMobilniData() {
+        return p.getBoolean("mobilniData", false);
+    }
+
+    /** Jak často se zprávy obnovují samy. */
+    int intervalMinut() {
+        return p.getInt("intervalMinut", 30);
+    }
+
+    void ulozNastaveni(Set<String> rubriky, String temata, String skryte, boolean iMobilniData, int intervalMinut) {
+        p.edit().putStringSet("rubriky", rubriky).putString("temata", temata).putString("skryte", skryte)
+            .putBoolean("mobilniData", iMobilniData).putInt("intervalMinut", intervalMinut).apply();
+    }
+
+    static List<String> radky(String s) {
+        Set<String> l = new LinkedHashSet<>();
+        for (String r : s.split("\n")) if (!r.isBlank()) l.add(r.trim());
+        return new ArrayList<>(l);
+    }
+
+    // ---------------------------------------------------------------- stav a spotřeba dat
+
+    /** Čas poslední úspěšné obnovy, 0 když ještě žádná nebyla. */
+    long obnoveno() {
+        return p.getLong("obnoveno", 0);
+    }
+
+    /** Hláška o posledním problému, prázdná když je vše v pořádku. */
+    String chyba() {
+        return p.getString("chyba", "");
+    }
+
+    void ulozStav(boolean uspech, String chyba) {
+        SharedPreferences.Editor e = p.edit().putString("chyba", chyba);
+        if (uspech) e.putLong("obnoveno", System.currentTimeMillis());
+        e.apply();
+    }
+
+    /** Do kdy se nemá nic posílat na Google, protože odmítl příliš mnoho dotazů. */
+    long pauzaDo() {
+        return p.getLong("pauzaDo", 0);
+    }
+
+    void ulozPauzu(long doKdy) {
+        p.edit().putLong("pauzaDo", doKdy).apply();
+    }
+
+    void prictiData(long bajtu) {
+        String dnes = LocalDate.now().toString();
+        boolean novy = !dnes.equals(p.getString("dataDen", ""));
+        p.edit().putString("dataDen", dnes).putLong("dataNaposledy", bajtu)
+            .putLong("dataDnes", (novy ? 0 : p.getLong("dataDnes", 0)) + bajtu)
+            .putLong("dataCelkem", p.getLong("dataCelkem", 0) + bajtu)
+            .putString("dataOd", p.getString("dataOd", dnes)).apply();
+    }
+
+    String spotreba() {
+        if (!p.contains("dataOd")) return "Zatím se nic nestahovalo.";
+        boolean dnes = LocalDate.now().toString().equals(p.getString("dataDen", ""));
+        LocalDate od = LocalDate.parse(p.getString("dataOd", ""));
+        return String.format("Staženo naposledy %.1f MB, dnes %.1f MB, od %d. %d. celkem %.1f MB.", mb("dataNaposledy"),
+            dnes ? mb("dataDnes") : 0f, od.getDayOfMonth(), od.getMonthValue(), mb("dataCelkem"));
+    }
+
+    private float mb(String klic) {
+        return p.getLong(klic, 0) / 1048576f;
+    }
+
+    // ---------------------------------------------------------------- zprávy a náhledy
+
+    List<Karta> karty() {
+        List<Karta> l = new ArrayList<>();
+        try {
+            JSONArray a = new JSONArray(cti("karty.json", "[]"));
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject o = a.getJSONObject(i);
+                Karta k = new Karta();
+                k.id = o.getString("id");
+                k.titulek = o.getString("titulek");
+                k.zdroj = o.getString("zdroj");
+                k.odkaz = o.getString("odkaz");
+                k.perex = o.getString("perex");
+                k.obrazek = o.getString("obrazek");
+                k.cas = o.getLong("cas");
+                l.add(k);
+            }
+        } catch (JSONException e) {
+            l.clear();
+        }
+        return l;
+    }
+
+    void ulozKarty(List<Karta> karty) throws IOException {
+        JSONArray a = new JSONArray();
+        try {
+            for (Karta k : karty) {
+                a.put(new JSONObject().put("id", k.id).put("titulek", k.titulek).put("zdroj", k.zdroj).put("odkaz", k.odkaz)
+                    .put("perex", k.perex).put("obrazek", k.obrazek).put("cas", k.cas));
+            }
+        } catch (JSONException e) {
+            throw new IOException(e);
+        }
+        zapis("karty.json", a.toString());
+    }
+
+    Map<String, Ulozeny> nahledy() {
+        Map<String, Ulozeny> m = new HashMap<>();
+        try {
+            JSONObject vse = new JSONObject(cti("nahledy.json", "{}"));
+            for (Iterator<String> i = vse.keys(); i.hasNext(); ) {
+                String id = i.next();
+                JSONObject o = vse.getJSONObject(id);
+                Ulozeny u = new Ulozeny();
+                u.url = o.getString("url");
+                u.perex = o.getString("perex");
+                u.obrazek = o.getString("obrazek");
+                u.cas = o.getLong("cas");
+                u.pokusy = o.getInt("pokusy");
+                u.hotovy = o.getBoolean("hotovy");
+                if (System.currentTimeMillis() - u.cas < PLATNOST_MS) m.put(id, u);
+            }
+        } catch (JSONException e) {
+            m.clear();
+        }
+        return m;
+    }
+
+    /** Uloží náhledy a smaže obrázky, na které už žádný neodkazuje. */
+    void ulozNahledy(Map<String, Ulozeny> nahledy) throws IOException {
+        JSONObject vse = new JSONObject();
+        Set<String> pouzite = new HashSet<>();
+        try {
+            for (Map.Entry<String, Ulozeny> e : nahledy.entrySet()) {
+                Ulozeny u = e.getValue();
+                vse.put(e.getKey(), new JSONObject().put("url", u.url).put("perex", u.perex).put("obrazek", u.obrazek)
+                    .put("cas", u.cas).put("pokusy", u.pokusy).put("hotovy", u.hotovy));
+                pouzite.add(u.obrazek);
+            }
+        } catch (JSONException e) {
+            throw new IOException(e);
+        }
+        zapis("nahledy.json", vse.toString());
+        File[] soubory = slozkaObrazku(ctx).listFiles();
+        if (soubory != null) for (File f : soubory) if (!pouzite.contains(f.getName())) f.delete();
+    }
+
+    private String cti(String jmeno, String vychozi) {
+        try {
+            return new String(Files.readAllBytes(new File(ctx.getFilesDir(), jmeno).toPath()), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            return vychozi;
+        }
+    }
+
+    private void zapis(String jmeno, String obsah) throws IOException {
+        File novy = new File(ctx.getFilesDir(), jmeno + ".novy");
+        Files.write(novy.toPath(), obsah.getBytes(StandardCharsets.UTF_8));
+        Files.move(novy.toPath(), new File(ctx.getFilesDir(), jmeno).toPath(), StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    // ---------------------------------------------------------------- obrázky
+
+    static File slozkaObrazku(Context ctx) {
+        return new File(ctx.getFilesDir(), "obrazky");
+    }
+
+    static Uri uriObrazku(String jmeno) {
+        return Uri.parse("content://cz.mojezpravy.obrazky/" + jmeno);
+    }
+
+    /** Ořízne obrázek na 16:9, zmenší a uloží. Vrátí jméno souboru, nebo prázdný text, když není použitelný. */
+    String ulozObrazek(String id, byte[] data) throws IOException {
+        BitmapFactory.Options o = new BitmapFactory.Options();
+        o.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(data, 0, data.length, o);
+        if (o.outWidth < NEJMENSI_SIRKA || o.outHeight < 100) return "";
+        o.inJustDecodeBounds = false;
+        for (o.inSampleSize = 1; o.outWidth / (o.inSampleSize * 2) >= SIRKA; ) o.inSampleSize *= 2;
+        Bitmap cely = BitmapFactory.decodeByteArray(data, 0, data.length, o);
+        if (cely == null) return "";
+        int w = cely.getWidth(), h = cely.getHeight();
+        int vyrezW = Math.min(w, h * SIRKA / VYSKA), vyrezH = Math.min(h, w * VYSKA / SIRKA);
+        int x = (w - vyrezW) / 2, y = (h - vyrezH) / 3; // u obrázků na výšku bývá to hlavní nahoře
+        int cilW = Math.min(SIRKA, vyrezW), cilH = cilW * VYSKA / SIRKA;
+        Bitmap maly = Bitmap.createBitmap(cilW, cilH, Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas c = new android.graphics.Canvas(maly);
+        c.drawColor(0xFFFFFFFF); // průhledná loga
+        c.drawBitmap(cely, new Rect(x, y, x + vyrezW, y + vyrezH), new Rect(0, 0, cilW, cilH),
+            new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG));
+        File slozka = slozkaObrazku(ctx);
+        slozka.mkdirs();
+        String jmeno = otisk(id) + ".jpg";
+        try (FileOutputStream ven = new FileOutputStream(new File(slozka, jmeno))) {
+            maly.compress(Bitmap.CompressFormat.JPEG, 82, ven);
+        }
+        cely.recycle();
+        maly.recycle();
+        return jmeno;
+    }
+
+    private static String otisk(String s) {
+        try {
+            byte[] h = MessageDigest.getInstance("SHA-256").digest(s.getBytes(StandardCharsets.UTF_8));
+            StringBuilder b = new StringBuilder();
+            for (int i = 0; i < 16; i++) b.append(String.format("%02x", h[i]));
+            return b.toString();
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+}

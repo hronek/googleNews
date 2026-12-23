@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="pozadi">#ECEEF1</color>
+    <color name="karta">#FFFFFF</color>
+    <color name="text">#1B1C1E</color>
+    <color name="text_vedlejsi">#565A60</color>
+    <color name="ikona_pozadi">#1F4E79</color>
+    <bool name="svetly">true</bool>
+    <dimen name="radek">48dp</dimen>
+
+    <style name="Nastaveni" parent="@android:style/Theme.DeviceDefault.DayNight">
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowLightStatusBar">@bool/svetly</item>
+        <item name="android:windowLightNavigationBar">@bool/svetly</item>
+    </style>
+    <style name="Nadpis">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">24dp</item>
+        <item name="android:textSize">20sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">@color/text</item>
+    </style>
+    <style name="Popis">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">4dp</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textColor">@color/text_vedlejsi</item>
+    </style>
+</resources>

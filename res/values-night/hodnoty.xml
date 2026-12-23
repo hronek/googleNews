@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="pozadi">#121316</color>
+    <color name="karta">#1F2125</color>
+    <color name="text">#E8E9EB</color>
+    <color name="text_vedlejsi">#A9ADB4</color>
+    <bool name="svetly">false</bool>
+</resources>

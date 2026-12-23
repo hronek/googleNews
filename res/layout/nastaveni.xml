@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/koren"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="20dp">
+
+            <TextView style="@style/Nadpis" android:text="Rubriky" android:layout_marginTop="0dp" />
+
+            <LinearLayout
+                android:id="@+id/rubriky"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+
+            <TextView style="@style/Nadpis" android:text="Moje témata" />
+            <TextView style="@style/Popis" android:text="Jedno na řádek. Hledají se v Google Zprávách za poslední tři dny." />
+
+            <EditText
+                android:id="@+id/temata"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="top"
+                android:hint="Brno"
+                android:importantForAutofill="no"
+                android:inputType="textMultiLine|textCapSentences"
+                android:minLines="2" />
+
+            <TextView style="@style/Nadpis" android:text="Skryté zdroje" />
+            <TextView style="@style/Popis" android:text="Jeden na řádek, jak je uvedený na kartě. Stačí část názvu." />
+
+            <EditText
+                android:id="@+id/skryte"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="top"
+                android:hint="Blesk"
+                android:importantForAutofill="no"
+                android:inputType="textMultiLine|textNoSuggestions"
+                android:minLines="2" />
+
+            <TextView style="@style/Nadpis" android:text="Automatická obnova" />
+            <TextView style="@style/Popis" android:text="Když telefon spí, může ji Android odložit." />
+
+            <Spinner
+                android:id="@+id/interval"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:contentDescription="Jak často obnovovat"
+                android:minHeight="@dimen/radek" />
+
+            <CheckBox
+                android:id="@+id/mobilniData"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="@dimen/radek"
+                android:text="Obnovovat i na mobilních datech"
+                android:textSize="16sp" />
+
+            <TextView android:id="@+id/spotreba" style="@style/Popis" />
+
+            <Button
+                android:id="@+id/ulozit"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="24dp"
+                android:text="Uložit a obnovit" />
+        </LinearLayout>
+    </ScrollView>
+</FrameLayout>

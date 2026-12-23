@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="cz.mojezpravy">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <application
+        android:allowBackup="false"
+        android:icon="@drawable/ikona"
+        android:label="Moje zprávy"
+        android:theme="@style/Nastaveni">
+
+        <activity android:name=".NastaveniActivity" android:exported="true" android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- vlastní úloha, aby tlačítko ve widgetu otevřelo vždy zprávy, i když jsou na pozadí otevřená nastavení -->
+        <activity
+            android:name=".CelaObrazovkaActivity"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity="cz.mojezpravy.cela" />
+
+        <activity
+            android:name=".OtevriActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
+
+        <receiver android:name=".ZpravyWidget" android:exported="false" android:label="Moje zprávy">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_info" />
+        </receiver>
+
+        <service android:name=".ObnovaJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <!-- Obrázky si čte domovská obrazovka, proto musí být poskytovatel přístupný. Vydává jen náhledy zpráv. -->
+        <provider android:name=".ObrazkyProvider" android:authorities="cz.mojezpravy.obrazky" android:exported="true" />
+    </application>
+</manifest>
