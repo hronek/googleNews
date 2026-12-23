@@ -1,4 +1,4 @@
-# Sestaví a podepíše C:\git\zpravy\build\moje-zpravy.apk přímo nástroji z Android SDK.
+# Sestaví a podepíše C:\git\zpravy\build\google-news-plus.apk přímo nástroji z Android SDK.
 # Parametr -Test nejdřív spustí testy jádra, -Zive k nim přidá měření na 40 skutečných článcích.
 param([switch]$Test, [switch]$Zive)
 $ErrorActionPreference = 'Stop'
@@ -9,17 +9,17 @@ $env:JAVA_HOME = 'C:\java\jdk-21.0.6+7'
 $java = "$env:JAVA_HOME\bin"
 $nastroje = "$sdk\build-tools\36.1.0"
 $android = "$sdk\platforms\android-36\android.jar"
-$verze = 2
+$verze = 3
 
 Set-Location $PSScriptRoot
 if (Test-Path build) { Remove-Item -Recurse -Force build }
 New-Item -ItemType Directory build\gen, build\tridy, build\test | Out-Null
 
 if ($Test -or $Zive) {
-    & "$java\javac.exe" -encoding UTF-8 --release 17 -d build\test src\cz\mojezpravy\Zpravy.java test\ZpravyTest.java
+    & "$java\javac.exe" -encoding UTF-8 --release 17 -d build\test src\cz\googlenewsplus\Zpravy.java test\ZpravyTest.java
     # certifikáty z Windows, ověřování zůstává zapnuté
     & "$java\java.exe" '-Dstdout.encoding=UTF-8' '-Djavax.net.ssl.trustStoreType=Windows-ROOT' '-Djavax.net.ssl.trustStore=NUL' `
-        -cp build\test cz.mojezpravy.ZpravyTest $(if ($Zive) { 'zive' })
+        -cp build\test cz.googlenewsplus.ZpravyTest $(if ($Zive) { 'zive' })
 }
 
 # podpisový klíč: bez něj nejde nainstalovaná aplikace aktualizovat, jen odinstalovat a nainstalovat znovu
@@ -39,6 +39,6 @@ $tridy = (Get-ChildItem build\tridy -Recurse -Filter *.class).FullName
 & "$nastroje\d8.bat" --release --min-api 33 --lib $android --output build $tridy
 & "$java\jar.exe" --update --file build\zaklad.apk -C build classes.dex
 & "$nastroje\zipalign.exe" -f 4 build\zaklad.apk build\zarovnany.apk
-& "$nastroje\apksigner.bat" sign --ks klic\klic.p12 --ks-pass file:klic\heslo.txt --out build\moje-zpravy.apk build\zarovnany.apk
-& "$nastroje\apksigner.bat" verify build\moje-zpravy.apk
-Get-Item build\moje-zpravy.apk | ForEach-Object { "Hotovo: $($_.FullName) ($([math]::Round($_.Length / 1KB)) kB)" }
+& "$nastroje\apksigner.bat" sign --ks klic\klic.p12 --ks-pass file:klic\heslo.txt --out build\google-news-plus.apk build\zarovnany.apk
+& "$nastroje\apksigner.bat" verify build\google-news-plus.apk
+Get-Item build\google-news-plus.apk | ForEach-Object { "Hotovo: $($_.FullName) ($([math]::Round($_.Length / 1KB)) kB)" }

@@ -1,4 +1,4 @@
-package cz.mojezpravy;
+package cz.googlenewsplus;
 
 import android.content.ContentProvider;
 import android.content.ContentValues;

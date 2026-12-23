@@ -1,4 +1,4 @@
-package cz.mojezpravy;
+package cz.googlenewsplus;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -53,7 +53,7 @@ final class Zpravy {
     private static final String[] IROZHLAS_CASTI = {"", "/section/zpravy-domov", "/section/zpravy-svet", "/section/ekonomika",
         "/section/veda-technologie", "/section/kultura", "/section/sport"};
     private static final String PROHLIZEC = "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 "
-        + "(KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36 MojeZpravy/1.0";
+        + "(KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36 ZpravyPlus/1.0";
 
     /** Nejmenší odstup dotazů na Google. Rychlejší sled Google odmítá (HTTP 429). */
     private static final long ODSTUP_MS = 1000;

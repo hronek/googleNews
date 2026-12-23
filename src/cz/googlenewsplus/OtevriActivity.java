@@ -1,4 +1,4 @@
-package cz.mojezpravy;
+package cz.googlenewsplus;
 
 import android.app.Activity;
 import android.content.ActivityNotFoundException;

@@ -1,4 +1,4 @@
-package cz.mojezpravy;
+package cz.googlenewsplus;
 
 import android.app.job.JobInfo;
 import android.app.job.JobParameters;
@@ -20,7 +20,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Stáhne nové zprávy s náhledy a překreslí widget. Běží v nastaveném intervalu a po klepnutí na Obnovit. */
 public final class ObnovaJob extends JobService {
-    private static final String TAG = "MojeZpravy";
+    private static final String TAG = "ZpravyPlus";
     private static final int PRAVIDELNA = 1, RUCNI = 2;
     /** Pauza po odmítnutí Googlem (HTTP 429). */
     private static final long PAUZA = 30 * 60_000L;

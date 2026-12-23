@@ -1,4 +1,4 @@
-package cz.mojezpravy;
+package cz.googlenewsplus;
 
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="nazev">Zprávy+</string>
     <color name="pozadi">#ECEEF1</color>
     <color name="karta">#FFFFFF</color>
     <color name="text">#1B1C1E</color>

@@ -1,4 +1,4 @@
-package cz.mojezpravy;
+package cz.googlenewsplus;
 
 import android.content.Context;
 import android.content.SharedPreferences;
@@ -245,7 +245,7 @@ final class Uloziste {
     }
 
     static Uri uriObrazku(String jmeno) {
-        return Uri.parse("content://cz.mojezpravy.obrazky/" + jmeno);
+        return Uri.parse("content://cz.googlenewsplus.obrazky/" + jmeno);
     }
 
     /** Ořízne obrázek na 16:9, zmenší a uloží. Vrátí jméno souboru, nebo prázdný text, když není použitelný. */

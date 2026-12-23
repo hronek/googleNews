@@ -1,4 +1,4 @@
-package cz.mojezpravy;
+package cz.googlenewsplus;
 
 import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;
@@ -19,7 +19,7 @@ import java.util.Locale;
 
 /** Widget: posuvný seznam karet s obrázkem, titulkem a začátkem článku. */
 public final class ZpravyWidget extends AppWidgetProvider {
-    private static final String OBNOVIT = "cz.mojezpravy.OBNOVIT";
+    private static final String OBNOVIT = "cz.googlenewsplus.OBNOVIT";
     private static final Locale CS = new Locale("cs", "CZ");
 
     @Override

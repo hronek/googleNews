@@ -1,4 +1,4 @@
-# Moje zprávy
+# Zprávy+
 
 Lehká aplikace pro Android s widgetem, který nahrazuje Google Discover. Tlačítkem ve widgetu jdou stejné zprávy otevřít
 přes celý displej. Výběr a pořadí zpráv bere z Google Zpráv (české vydání), obrázek a začátek článku si telefon stáhne
@@ -8,7 +8,7 @@ Jen pro osobní použití: podmínky RSS Google Zpráv jiné nedovolují, APK pr
 
 ## Sestavení
 
-    pwsh -File C:\git\zpravy\sestav.ps1          # výsledek C:\git\zpravy\build\moje-zpravy.apk
+    pwsh -File C:\git\zpravy\sestav.ps1          # výsledek C:\git\zpravy\build\google-news-plus.apk
     pwsh -File C:\git\zpravy\sestav.ps1 -Test    # předtím spustí testy jádra
     pwsh -File C:\git\zpravy\sestav.ps1 -Zive    # testy a měření na 40 skutečných článcích (asi minutu)
 
@@ -22,14 +22,14 @@ něj nejde nainstalovanou aplikaci aktualizovat, jen odinstalovat a nainstalovat
 ## Instalace na Galaxy S23 Ultra
 
 1. Nastavení > Zabezpečení a soukromí > Automatický blokátor: dočasně vypnout.
-2. Přenést APK do telefonu a otevřít ho v aplikaci Moje soubory (nebo `adb install -r build\moje-zpravy.apk`). Pak
+2. Přenést APK do telefonu a otevřít ho v aplikaci Moje soubory (nebo `adb install -r build\google-news-plus.apk`). Pak
    blokátor zase zapnout.
-3. Podržet prst na ploše, přidat novou prázdnou stránku, na ni widget Moje zprávy a roztáhnout ho přes celou stránku.
+3. Podržet prst na ploše, přidat novou prázdnou stránku, na ni widget Zprávy+ a roztáhnout ho přes celou stránku.
 4. V úpravách plochy přejet na stránku úplně vlevo a vypnout Discover. Stránku s widgetem přetáhnout na první místo a na
    původní hlavní stránce klepnout na ikonu domečku.
 5. Víc místa pro widget: podržet prst na prázdném místě plochy > Nastavení > Zobrazit vyhledávání na domovské obrazovce,
    vypnout Vyhledávání (lišta Google) a widget roztáhnout dolů. Spodní řadu ikon umí skrýt jen Good Lock > Home Up.
-6. Nastavení > Baterie > Limity používání na pozadí > Aplikace, které se nikdy neuspí: přidat Moje zprávy. Jinak může
+6. Nastavení > Baterie > Limity používání na pozadí > Aplikace, které se nikdy neuspí: přidat Zprávy+. Jinak může
    One UI automatickou obnovu časem zastavit.
 
 ## Jak to funguje
