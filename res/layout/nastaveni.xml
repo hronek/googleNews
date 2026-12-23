@@ -35,6 +35,19 @@
                 android:inputType="textMultiLine|textCapSentences"
                 android:minLines="2" />
 
+            <TextView style="@style/Nadpis" android:text="Moje weby" />
+            <TextView style="@style/Popis" android:text="Adresy RSS, jedna na řádek. Ukazují se články za poslední tři dny." />
+
+            <EditText
+                android:id="@+id/weby"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="top"
+                android:hint="www.root.cz/rss/clanky"
+                android:importantForAutofill="no"
+                android:inputType="textMultiLine|textUri"
+                android:minLines="2" />
+
             <TextView style="@style/Nadpis" android:text="Skryté zdroje" />
             <TextView style="@style/Popis" android:text="Zdroj skryješ i nabídkou ⋮ na kartě. Tady ho můžeš kdykoli vrátit, změna platí hned." />
 
@@ -98,6 +111,28 @@
                 android:textSize="16sp" />
 
             <TextView android:id="@+id/spotreba" style="@style/Popis" />
+
+            <TextView style="@style/Nadpis" android:text="Záloha nastavení" />
+            <TextView style="@style/Popis" android:text="Všechno z této obrazovky a uložené články v jednom souboru, třeba do nového telefonu." />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+
+                <Button
+                    android:id="@+id/zalohovat"
+                    style="?android:attr/borderlessButtonStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Uložit do souboru" />
+
+                <Button
+                    android:id="@+id/nacist"
+                    style="?android:attr/borderlessButtonStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Načíst ze souboru" />
+            </LinearLayout>
 
             <Button
                 android:id="@+id/ulozit"

@@ -14,6 +14,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -26,6 +27,8 @@ public final class ObnovaJob extends JobService {
     private static final int PRAVIDELNA = 1, RUCNI = 2;
     /** Pauza po odmítnutí Googlem (HTTP 429). */
     private static final long PAUZA = 30 * 60_000L;
+    /** Pauza, když Google přestal vydávat adresy článků. */
+    private static final long PAUZA_ZMENA = 6 * 3600_000L;
     /** Po kolika článcích se zjišťují náhledy. */
     private static final int SKUPINA = 8;
     private static final Object ZAMEK = new Object();
@@ -100,20 +103,12 @@ public final class ObnovaJob extends JobService {
 
     private static void obnov(Context ctx, AtomicBoolean stop) {
         Uloziste u = new Uloziste(ctx);
-        if (System.currentTimeMillis() < u.pauzaDo()) {
-            ZpravyWidget.vykresli(ctx, ZpravyWidget.stav(u));
-            return;
-        }
         long predtim = Zpravy.preneseno.get();
         boolean uspech = false;
         String chyba = "";
         try {
             chyba = stahni(ctx, u, stop);
             uspech = !stop.get();
-        } catch (Zpravy.PrilisDotazuException e) {
-            long pauzaDo = System.currentTimeMillis() + PAUZA;
-            u.ulozPauzu(pauzaDo);
-            chyba = "Google omezil dotazy, další pokus po " + ZpravyWidget.kdy(pauzaDo);
         } catch (IOException e) {
             Log.w(TAG, "Obnova se nepovedla", e);
             chyba = "Zprávy se nepodařilo stáhnout";
@@ -128,55 +123,115 @@ public final class ObnovaJob extends JobService {
 
     /** @return upozornění pro uživatele, nebo prázdný text */
     private static String stahni(Context ctx, Uloziste u, AtomicBoolean stop) throws IOException {
-        Map<String, String> adresy = new LinkedHashMap<>(); // název seznamu a jeho adresa
-        for (String[] r : Zpravy.RUBRIKY) if (u.rubriky().contains(r[0])) adresy.put(r[1], Zpravy.adresaRubriky(r[0]));
-        for (String t : Uloziste.radky(u.temata())) adresy.put(t, Zpravy.adresaTematu(t));
-        List<List<Zpravy.Clanek>> seznamy = new ArrayList<>();
+        Set<String> rubriky = u.rubriky();
+        List<String> temata = Uloziste.radky(u.temata()), weby = Uloziste.radky(u.weby());
+        if (rubriky.isEmpty() && temata.isEmpty() && weby.isEmpty()) return "Vyber v nastavení aspoň jednu rubriku";
+
         List<String> nenacteno = new ArrayList<>();
-        for (Map.Entry<String, String> a : adresy.entrySet()) {
-            try {
-                seznamy.add(Zpravy.seznam(a.getValue()));
-            } catch (Zpravy.PrilisDotazuException e) {
-                throw e;
-            } catch (IOException e) {
-                Log.w(TAG, "Seznam nejde stáhnout: " + a.getKey(), e);
-                nenacteno.add(a.getKey());
-                if (nenacteno.size() == adresy.size()) throw e;
+        List<Zpravy.Seznam> seznamy = new ArrayList<>();
+        String upozorneni = "";
+        if (!rubriky.isEmpty() || !temata.isEmpty()) {
+            seznamy = zGooglu(u, rubriky, temata, nenacteno);
+            if (seznamy.isEmpty()) {
+                nenacteno.clear();
+                seznamy = Weby.zaloha(rubriky, temata);
+                upozorneni = "Google neodpovídá, zprávy přímo od vydavatelů";
             }
         }
-        List<Zpravy.Clanek> clanky = Zpravy.smichej(seznamy, u.skryteZdroje(), Uloziste.radky(u.slova()), System.currentTimeMillis());
-        if (clanky.isEmpty()) return adresy.isEmpty() ? "Vyber v nastavení aspoň jednu rubriku" : "Žádné zprávy";
+        for (String w : weby) {
+            try {
+                seznamy.add(new Zpravy.Seznam(Weby.KOD, Weby.stahni(w, null)));
+            } catch (IOException e) {
+                Log.w(TAG, "RSS nejde stáhnout: " + w, e);
+                nenacteno.add(Weby.domena(w));
+            }
+        }
+        if (seznamy.stream().allMatch(s -> s.clanky.isEmpty())) throw new IOException("nenačetl se žádný seznam");
+        if (!nenacteno.isEmpty()) upozorneni += (upozorneni.isEmpty() ? "" : ". ") + "Nenačetlo se: " + String.join(", ", nenacteno);
 
+        List<Zpravy.Clanek> clanky = Zpravy.vyber(
+            Zpravy.smichej(seznamy, u.skryteZdroje(), Uloziste.radky(u.slova()), System.currentTimeMillis()));
+        if (clanky.isEmpty()) return "Žádné zprávy";
+        try {
+            nahledy(ctx, u, clanky, stop);
+        } catch (Zpravy.PrilisDotazuException e) {
+            return pauza(u, PAUZA);
+        } catch (ZmenaGoogluException e) {
+            pauza(u, PAUZA_ZMENA);
+            return stahni(ctx, u, stop); // teď už ze zálohy
+        }
+        return upozorneni;
+    }
+
+    /** Rubriky a témata z Googlu. Prázdný seznam, když Google neodpovídá nebo má pauzu. */
+    private static List<Zpravy.Seznam> zGooglu(Uloziste u, Set<String> rubriky, List<String> temata, List<String> nenacteno) {
+        List<Zpravy.Seznam> seznamy = new ArrayList<>();
+        if (System.currentTimeMillis() < u.pauzaDo()) return seznamy;
+        Map<String, String> adresy = new LinkedHashMap<>(); // kód záložky a adresa
+        try {
+            for (String[] r : Zpravy.RUBRIKY) if (rubriky.contains(r[0])) adresy.put(r[0], Zpravy.adresaRubriky(r[0]));
+            for (String t : temata) adresy.put(Zpravy.TEMA + t, Zpravy.adresaTematu(t));
+            for (Map.Entry<String, String> a : adresy.entrySet()) {
+                try {
+                    seznamy.add(new Zpravy.Seznam(a.getKey(), Zpravy.seznam(a.getValue())));
+                } catch (Zpravy.PrilisDotazuException e) {
+                    throw e;
+                } catch (IOException e) {
+                    Log.w(TAG, "Seznam nejde stáhnout: " + a.getKey(), e);
+                    nenacteno.add(Zpravy.nazevZalozky(a.getKey()));
+                }
+            }
+        } catch (IOException e) {
+            pauza(u, PAUZA);
+            seznamy.clear();
+        }
+        return seznamy;
+    }
+
+    private static String pauza(Uloziste u, long jakDlouho) {
+        long pauzaDo = System.currentTimeMillis() + jakDlouho;
+        u.ulozPauzu(pauzaDo);
+        return "Google omezil dotazy, další pokus po " + ZpravyWidget.kdy(pauzaDo);
+    }
+
+    /** Google nevydává adresy článků, protože něco změnil. Oprava patří do {@link Zpravy#adresyVydavatelu}. */
+    private static final class ZmenaGoogluException extends IOException {
+    }
+
+    /** Doplní náhledy a průběžně ukládá karty. Výběr do widgetu je v seznamu první, záložky přijdou na řadu po něm. */
+    private static void nahledy(Context ctx, Uloziste u, List<Zpravy.Clanek> clanky, AtomicBoolean stop) throws IOException {
         Map<String, Uloziste.Ulozeny> nahledy = new ConcurrentHashMap<>(u.nahledy());
         List<Zpravy.Clanek> chybi = new ArrayList<>();
         for (Zpravy.Clanek c : clanky) if (!nahledy.containsKey(c.id) || !nahledy.get(c.id).hotovy) chybi.add(c);
         // po instalaci a změně nastavení ukázat titulky hned a náhledy doplňovat, jinak překreslit až nakonec
         boolean prubezne = chybi.size() > clanky.size() / 2;
         Map<String, Zpravy.Nahled> irozhlas = irozhlas(chybi);
-        int bezAdresy = 0;
+        int dotazu = 0, bezAdresy = 0;
         try {
             for (int i = 0; i < chybi.size() && !stop.get(); i += SKUPINA) {
                 if (prubezne) {
                     u.ulozKarty(karty(clanky, nahledy));
                     ZpravyWidget.vykresli(ctx, "Obnovuji…");
                 }
-                bezAdresy += skupina(u, chybi.subList(i, Math.min(chybi.size(), i + SKUPINA)), nahledy, irozhlas);
+                int[] google = skupina(u, chybi.subList(i, Math.min(chybi.size(), i + SKUPINA)), nahledy, irozhlas);
+                dotazu += google[0];
+                bezAdresy += google[1];
+                if (bezAdresy >= 5 && bezAdresy > dotazu * 0.8) throw new ZmenaGoogluException();
             }
         } finally { // i po chybě uložit, co se stihlo
             u.ulozNahledy(nahledy);
             u.ulozKarty(karty(clanky, nahledy));
         }
-        if (bezAdresy >= 5 && bezAdresy > chybi.size() * 0.8) return "Google změnil odkazy, náhledy teď nejdou";
-        return nenacteno.isEmpty() ? "" : "Nenačetlo se: " + String.join(", ", nenacteno);
     }
 
-    /** Zjistí náhledy pro několik článků. @return u kolika z nich Google nevydal adresu */
-    private static int skupina(Uloziste u, List<Zpravy.Clanek> clanky, Map<String, Uloziste.Ulozeny> nahledy,
-                               Map<String, Zpravy.Nahled> irozhlas) throws IOException {
+    /** Zjistí náhledy pro několik článků. @return na kolik adres se ptal Googlu a kolik jich Google nevydal */
+    private static int[] skupina(Uloziste u, List<Zpravy.Clanek> clanky, Map<String, Uloziste.Ulozeny> nahledy,
+                                 Map<String, Zpravy.Nahled> irozhlas) throws IOException {
         List<String> bezUrl = new ArrayList<>();
         for (Zpravy.Clanek c : clanky) {
             Uloziste.Ulozeny n = nahledy.computeIfAbsent(c.id, id -> new Uloziste.Ulozeny());
-            if (n.url.isEmpty() && Zpravy.zIrozhlasu(c, irozhlas) == null) bezUrl.add(c.id);
+            if (c.nahled != null) n.url = c.nahled.url;
+            else if (n.url.isEmpty() && Zpravy.zIrozhlasu(c, irozhlas) == null) bezUrl.add(c.id);
         }
         Map<String, String> adresy = Zpravy.adresyVydavatelu(bezUrl);
         ExecutorService vlakna = Executors.newFixedThreadPool(6);
@@ -202,27 +257,38 @@ public final class ObnovaJob extends JobService {
         } catch (InterruptedException e) {
             vlakna.shutdownNow();
         }
-        return bezUrl.size() - adresy.size();
+        return new int[] {bezUrl.size(), bezUrl.size() - adresy.size()};
     }
 
     private static void dopln(Uloziste u, Zpravy.Clanek c, Uloziste.Ulozeny n, Map<String, Zpravy.Nahled> irozhlas) throws IOException {
-        Zpravy.Nahled v = Zpravy.zIrozhlasu(c, irozhlas);
-        if (v == null) v = Zpravy.nahled(n.url, c.titulek, irozhlas);
-        n.url = v.url;
-        n.perex = v.perex;
-        if (v.obrazek != null) {
-            try {
-                n.obrazek = u.ulozObrazek(c.id, Zpravy.stahni(v.obrazek, null, null, null, 8_000_000).data);
-            } catch (Zpravy.HttpException e) {
-                Log.w(TAG, "Bez obrázku: " + c.zdroj + ", " + e);
-            }
+        Zpravy.Nahled v = c.nahled != null ? c.nahled : Zpravy.zIrozhlasu(c, irozhlas);
+        if (v != null) {
+            n.url = v.url;
+            n.perex = v.perex;
+            n.obrazek = obrazek(u, c, v.obrazek);
+        }
+        // náhled není v RSS celý, nebo je obrázek moc malý
+        if (v == null || c.nahled != null && (n.perex.isEmpty() || n.obrazek.isEmpty())) {
+            v = Zpravy.nahled(n.url, c.titulek, irozhlas);
+            if (n.perex.isEmpty()) n.perex = v.perex;
+            if (n.obrazek.isEmpty()) n.obrazek = obrazek(u, c, v.obrazek);
         }
         n.hotovy = true;
     }
 
+    private static String obrazek(Uloziste u, Zpravy.Clanek c, String adresa) throws IOException {
+        if (adresa == null) return "";
+        try {
+            return u.ulozObrazek(c.id, Zpravy.stahni(adresa, null, null, null, 8_000_000).data);
+        } catch (Zpravy.HttpException e) {
+            Log.w(TAG, "Bez obrázku: " + c.zdroj + ", " + e);
+            return "";
+        }
+    }
+
     private static Map<String, Zpravy.Nahled> irozhlas(List<Zpravy.Clanek> chybi) {
         for (Zpravy.Clanek c : chybi) {
-            if (!Zpravy.zjednodus(c.zdroj).contains("irozhlas")) continue;
+            if (c.nahled != null || !Zpravy.zjednodus(c.zdroj).contains("irozhlas")) continue;
             try {
                 return Zpravy.irozhlas();
             } catch (IOException e) {
@@ -241,7 +307,9 @@ public final class ObnovaJob extends JobService {
             k.titulek = c.titulek;
             k.zdroj = c.zdroj;
             k.cas = c.cas;
-            k.odkaz = c.odkazGoogle();
+            k.odkaz = c.odkaz();
+            k.vyber = c.vyber;
+            k.zalozky.addAll(c.zalozky);
             Uloziste.Ulozeny n = nahledy.get(c.id);
             if (n != null) {
                 if (!n.url.isEmpty()) k.odkaz = n.url;
@@ -252,7 +320,7 @@ public final class ObnovaJob extends JobService {
                 Uloziste.Karta j = new Uloziste.Karta();
                 j.titulek = z.titulek;
                 j.zdroj = z.zdroj;
-                j.odkaz = z.odkazGoogle();
+                j.odkaz = z.odkaz();
                 k.jinde.add(j);
             }
             l.add(k);

@@ -76,7 +76,7 @@
             android:layout_height="match_parent"
             android:gravity="center"
             android:padding="24dp"
-            android:text="Zprávy se tu objeví po prvním stažení."
+            android:text="@string/prazdno"
             android:textColor="@color/text_vedlejsi"
             android:textSize="15sp" />
     </FrameLayout>

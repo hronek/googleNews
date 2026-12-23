@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="nazev">Zprávy+</string>
+    <string name="prazdno">Zprávy se tu objeví po prvním stažení.</string>
+    <string name="prazdna_zalozka">Tady teď nic není.</string>
+    <string name="prazdne_ulozene">Článek sem uložíš nabídkou ⋮ na kartě.</string>
     <color name="pozadi">#ECEEF1</color>
     <color name="karta">#FFFFFF</color>
     <color name="text">#1B1C1E</color>

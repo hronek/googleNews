@@ -18,6 +18,8 @@ public final class ZpravyTest {
         seznam();
         michani();
         slova();
+        vyber();
+        weby();
         adresa();
         nahledy();
         irozhlas();
@@ -79,8 +81,58 @@ public final class ZpravyTest {
         List<Zpravy.Clanek> b = rss(polozka("b1", "První jinak", "ČT24", CAS, ""), polozka("b2", "PRVNÍ!", "ČT24", CAS, ""),
             polozka("b3", "Třetí", "ČT24", CAS, ""), polozka("b4", "Počasí na víkend", "ČT24", CAS, ""));
         StringBuilder s = new StringBuilder();
-        for (Zpravy.Clanek c : Zpravy.smichej(List.of(a, b), List.of("novinky", ""), List.of("počasí"), TED)) s.append(c.id).append(' ');
-        ma("míchání: bez opakování, starých a skrytých", "a1 b3 ", s.toString());
+        for (Zpravy.Clanek c : Zpravy.smichej(List.of(new Zpravy.Seznam("A", a), new Zpravy.Seznam("B", b)), List.of("novinky", ""), List.of("počasí"), TED)) {
+            s.append(c.id).append(c.zalozky).append(' ');
+        }
+        ma("míchání: bez opakování, starých a skrytých, záložky obou seznamů", "a1[A, B] b3[B] ", s.toString());
+    }
+
+    private static List<Zpravy.Clanek> mnoho(String zacatek, int pocet) {
+        List<Zpravy.Clanek> l = new ArrayList<>();
+        for (int i = 0; i < pocet; i++) {
+            Zpravy.Clanek c = new Zpravy.Clanek();
+            c.id = c.titulek = zacatek + i;
+            c.zdroj = "X";
+            c.cas = TED;
+            l.add(c);
+        }
+        return l;
+    }
+
+    private static void vyber() {
+        List<Zpravy.Seznam> s = new ArrayList<>();
+        for (String k : List.of("A", "B", "C")) s.add(new Zpravy.Seznam(k, mnoho(k, 70)));
+        List<Zpravy.Clanek> l = Zpravy.vyber(Zpravy.smichej(s, List.of(), List.of(), TED));
+        ma("výběr: 40 do Vše, 20 do každé záložky", "60 40 20", l.size() + " " + l.stream().filter(c -> c.vyber).count()
+            + " " + l.stream().filter(c -> c.zalozky.contains("C")).count());
+        ma("výběr: jediná rubrika", 40, Zpravy.vyber(Zpravy.smichej(s.subList(0, 1), List.of(), List.of(), TED)).size());
+        s.clear();
+        for (int i = 0; i < 12; i++) s.add(new Zpravy.Seznam("R" + i, mnoho("r" + i + "x", 70)));
+        ma("výběr: strop dohromady", Zpravy.MAX_CELKEM, Zpravy.vyber(Zpravy.smichej(s, List.of(), List.of(), TED)).size());
+    }
+
+    private static void weby() throws Exception {
+        String rss = "<?xml version=\"1.0\" encoding=\"windows-1250\"?><rss xmlns:media=\"m\" xmlns:szn=\"s\" xmlns:dc=\"d\"><channel>"
+            + "<image><title>Logo</title></image><title>Příklad.cz - články</title>"
+            + "<item><title>Brněnské Vánoce</title><link>https://p.cz/1?id=5&amp;utm_source=rss&amp;utm_medium=x</link><description>&lt;p&gt;Text &lt;b&gt;tučně&lt;/b&gt;&lt;/p&gt;</description>"
+            + "<pubDate>Wed, 23 Dec 2026 11:00:00 +0100</pubDate><enclosure url=\"https://p.cz/zvuk.mp3\" type=\"audio/mpeg\"/><enclosure url=\"https://p.cz/1.jpg\" type=\"image/jpeg\"/></item>"
+            + "<item><title>Druhý</title><link>https://p.cz/2#utm_source=rss</link><dc:date>2026-12-23T10:00:00Z</dc:date><media:content url=\"//p.cz/2.jpg\"/></item>"
+            + "<item><title>Třetí</title><link>/3</link><pubDate>včera</pubDate><description>V Brně</description><szn:image><szn:url>https://p.cz/3.jpg?a=1&amp;b=2</szn:url></szn:image></item>"
+            + "<item><title>Čtvrtý</title><link>https://p.cz/4?a=1&amp;utm_x=2#kotva</link><description>&lt;img class='x' src='https://p.cz/4.jpg'&gt;</description></item>"
+            + "<item><title></title><link>https://p.cz/5</link></item></channel></rss>";
+        List<Zpravy.Clanek> l = Weby.cti(rss.getBytes(Charset.forName("windows-1250")), "https://p.cz/rss", null);
+        ma("RSS webu: počet, zdroj", "4 Příklad.cz", l.size() + " " + l.get(0).zdroj);
+        ma("RSS webu: adresy bez měření", "https://p.cz/1?id=5 https://p.cz/2 https://p.cz/3 https://p.cz/4?a=1#kotva",
+            String.join(" ", l.stream().map(c -> c.nahled.url).toList()));
+        ma("RSS webu: obrázky", "https://p.cz/1.jpg https://p.cz/2.jpg https://p.cz/3.jpg?a=1&b=2 https://p.cz/4.jpg",
+            String.join(" ", l.stream().map(c -> c.nahled.obrazek).toList()));
+        ma("RSS webu: popis bez značek", "Text tučně", l.get(0).nahled.perex);
+        ma("RSS webu: čas", "1798020000000 1798020000000 true", l.get(0).cas + " " + l.get(1).cas + " " + (l.get(2).cas > 0));
+        ma("RSS webu: odkaz a ID", "https://p.cz/1?id=5 true", l.get(0).odkaz() + " " + l.get(0).id.matches("rss[0-9a-f]{32}"));
+        ma("záloha: téma i skloňované", 2, Weby.kTematu(l, "Brno").size());
+        ma("záloha: všechna slova tématu", 0, Weby.kTematu(l, "Brno fotbal").size());
+        ma("adresa webu", "https://root.cz/rss http://x.cz null null", Weby.adresa(" root.cz/rss") + " " + Weby.adresa("http://x.cz")
+            + " " + Weby.adresa("jen text") + " " + Weby.adresa("nic"));
     }
 
     private static void adresa() {
@@ -118,11 +170,14 @@ public final class ZpravyTest {
 
     private static void zive() throws Exception {
         long t = System.nanoTime();
-        List<List<Zpravy.Clanek>> seznamy = new ArrayList<>();
-        for (String r : new String[] {"HLAVNI", "NATION", "WORLD", "TECHNOLOGY"}) seznamy.add(Zpravy.seznam(Zpravy.adresaRubriky(r)));
-        seznamy.add(Zpravy.seznam(Zpravy.adresaTematu("Brno")));
-        ma("živě: téma vrací zprávy", true, !seznamy.get(4).isEmpty());
-        List<Zpravy.Clanek> vyber = Zpravy.smichej(seznamy, List.of(), List.of(), System.currentTimeMillis());
+        List<Zpravy.Seznam> seznamy = new ArrayList<>();
+        for (String r : new String[] {"HLAVNI", "NATION", "WORLD", "TECHNOLOGY"}) seznamy.add(new Zpravy.Seznam(r, Zpravy.seznam(Zpravy.adresaRubriky(r))));
+        seznamy.add(new Zpravy.Seznam(Zpravy.TEMA + "Brno", Zpravy.seznam(Zpravy.adresaTematu("Brno"))));
+        ma("živě: téma vrací zprávy", true, !seznamy.get(4).clanky.isEmpty());
+        List<Zpravy.Clanek> vyber = Zpravy.smichej(seznamy, List.of(), List.of(), System.currentTimeMillis()).subList(0, 40);
+        // u rubriky Technologie a u témat Google skupiny neposílá
+        List<Zpravy.Clanek> cesko = seznamy.get(1).clanky;
+        ma("živě: aspoň polovina zpráv z Česka má články jinde", true, cesko.stream().filter(c -> !c.jinde.isEmpty()).count() * 2 >= cesko.size());
         long seznamKb = Zpravy.preneseno.get() / 1024;
         Map<String, Zpravy.Nahled> ir = Zpravy.irozhlas();
         ExecutorService ex = Executors.newFixedThreadPool(6);

@@ -5,6 +5,7 @@ import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Insets;
+import android.graphics.Rect;
 import android.os.Bundle;
 import android.util.LruCache;
 import android.view.View;
@@ -12,16 +13,20 @@ import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.widget.BaseAdapter;
 import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.TextView;
 import java.io.File;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /** Stejné zprávy jako ve widgetu, ale přes celý displej. Otevírá se ikonou aplikace a tlačítkem ve widgetu. */
 public final class CelaObrazovkaActivity extends Activity {
+    private static final String VSE = "VSE", ULOZENE = "ULOZENE";
     /** Právě zobrazená obrazovka, aby se překreslila spolu s widgetem. */
     private static volatile CelaObrazovkaActivity zobrazena;
 
@@ -29,6 +34,9 @@ public final class CelaObrazovkaActivity extends Activity {
     private final ExecutorService nacitani = Executors.newFixedThreadPool(2);
     private final Karty karty = new Karty();
     private ListView seznam;
+    private LinearLayout zalozky;
+    /** Kód otevřené záložky: {@link #VSE}, {@link #ULOZENE}, rubrika, téma nebo {@link Weby#KOD}. */
+    private String zalozka = VSE;
 
     static void prekresli(String stav) {
         CelaObrazovkaActivity a = zobrazena;
@@ -43,6 +51,11 @@ public final class CelaObrazovkaActivity extends Activity {
         koren.setBackgroundColor(getColor(R.color.pozadi));
         koren.setClipToOutline(false);
         findViewById(R.id.cela).setVisibility(View.GONE);
+        // jen tady: widget vodorovné posouvání neumí, proto záložky nejsou ve společném rozvržení
+        View pas = getLayoutInflater().inflate(R.layout.zalozky, (ViewGroup) koren, false);
+        ((ViewGroup) koren).addView(pas, 1);
+        zalozky = pas.findViewById(R.id.zalozky);
+        if (ulozeno != null) zalozka = ulozeno.getString("zalozka", VSE);
         findViewById(R.id.nastaveni).setOnClickListener(v -> startActivity(new Intent(this, NastaveniActivity.class)));
         findViewById(R.id.obnovit).setOnClickListener(v -> {
             ZpravyWidget.obnov(this);
@@ -61,6 +74,12 @@ public final class CelaObrazovkaActivity extends Activity {
             return WindowInsets.CONSUMED;
         });
         ObnovaJob.naplanuj(this); // obnovovat i bez widgetu na ploše
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle kam) {
+        super.onSaveInstanceState(kam);
+        kam.putString("zalozka", zalozka);
     }
 
     @Override
@@ -94,7 +113,9 @@ public final class CelaObrazovkaActivity extends Activity {
             ctena = karty.getItem(seznam.getFirstVisiblePosition()).id;
             posun = prvni.getTop();
         }
-        karty.nastav(new Uloziste(this).karty());
+        Uloziste u = new Uloziste(this);
+        ukazZalozky(u);
+        karty.nastav(kartyZalozky(u));
         if (ctena == null) {
             if (prvni != null) seznam.setSelection(0);
             return;
@@ -102,6 +123,59 @@ public final class CelaObrazovkaActivity extends Activity {
         for (int i = 0; i < karty.getCount(); i++) {
             if (karty.getItem(i).id.equals(ctena)) seznam.setSelectionFromTop(i, posun);
         }
+    }
+
+    private List<Uloziste.Karta> kartyZalozky(Uloziste u) {
+        if (zalozka.equals(VSE)) return u.vyber();
+        if (zalozka.equals(ULOZENE)) return u.ulozene();
+        List<Uloziste.Karta> l = u.karty();
+        l.removeIf(k -> !k.zalozky.contains(zalozka));
+        return l;
+    }
+
+    /** Záložky podle nastavení. Když je z čeho vybírat jen Vše a jedna rubrika, neukazují se. */
+    private void ukazZalozky(Uloziste u) {
+        Map<String, String> nazvy = new LinkedHashMap<>();
+        nazvy.put(VSE, "Vše");
+        for (String[] r : Zpravy.RUBRIKY) if (u.rubriky().contains(r[0])) nazvy.put(r[0], r[1]);
+        for (String t : Uloziste.radky(u.temata())) nazvy.put(Zpravy.TEMA + t, t);
+        if (!u.weby().isBlank()) nazvy.put(Weby.KOD, "Moje weby");
+        if (!u.ulozene().isEmpty() || zalozka.equals(ULOZENE)) nazvy.put(ULOZENE, "Uložené");
+        if (!nazvy.containsKey(zalozka)) zalozka = VSE; // rubrika se mezitím v nastavení vypnula
+        ((View) zalozky.getParent()).setVisibility(nazvy.size() > 2 ? View.VISIBLE : View.GONE);
+        ((TextView) findViewById(R.id.prazdno)).setText(zalozka.equals(VSE) ? R.string.prazdno
+            : zalozka.equals(ULOZENE) ? R.string.prazdne_ulozene : R.string.prazdna_zalozka);
+        if (!new ArrayList<>(nazvy.keySet()).equals(zalozky.getTag())) {
+            zalozky.setTag(new ArrayList<>(nazvy.keySet()));
+            zalozky.removeAllViews();
+            for (Map.Entry<String, String> n : nazvy.entrySet()) {
+                TextView t = (TextView) getLayoutInflater().inflate(R.layout.zalozka, zalozky, false);
+                t.setText(n.getValue());
+                t.setTag(n.getKey());
+                t.setOnClickListener(v -> otevriZalozku(n.getKey()));
+                zalozky.addView(t);
+            }
+            zalozky.post(this::posunNaVybranou);
+        }
+        for (int i = 0; i < zalozky.getChildCount(); i++) {
+            View t = zalozky.getChildAt(i);
+            t.setSelected(zalozka.equals(t.getTag()));
+        }
+    }
+
+    private void otevriZalozku(String kod) {
+        zalozka = kod;
+        Uloziste u = new Uloziste(this);
+        ukazZalozky(u);
+        karty.nastav(kartyZalozky(u));
+        seznam.setSelection(0);
+        posunNaVybranou();
+    }
+
+    /** Vybraná záložka má být vidět i s kouskem sousedních. */
+    private void posunNaVybranou() {
+        View v = zalozky.findViewWithTag(zalozka);
+        if (v != null) v.requestRectangleOnScreen(new Rect(-v.getWidth() / 2, 0, v.getWidth() * 3 / 2, 1));
     }
 
     private void nactiObrazek(ImageView kam, String jmeno) {

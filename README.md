@@ -39,9 +39,13 @@ Dvojí stisk bočního tlačítka: Nastavení > Pokročilé funkce > Boční tla
 
 ## Co umí
 
-- „Píší i: …“ na kartě ukáže titulky jiných vydavatelů o téže události. Google je posílá rovnou v seznamu zpráv.
+- „Píší i: …“ na kartě ukáže titulky jiných vydavatelů o téže události. Google je posílá rovnou v seznamu zpráv,
+  ale ne u všech rubrik (u Technologií a u témat chybí).
 - Přečtené karty zešednou, pamatují se 7 dní.
-- Nabídka ⋮ na kartě: sdílet, skrýt zdroj. Skrývá se jen v telefonu, vrátit zdroj jde v nastavení.
+- Nabídka ⋮ na kartě: uložit na později, sdílet, skrýt zdroj. Skrývá se jen v telefonu, vrátit zdroj jde v nastavení.
+- Záložky na celé obrazovce: Vše, vybrané rubriky, témata, Moje weby a Uložené.
+- Moje weby: v nastavení jde přidat libovolné RSS (jen formát RSS, Atom ne).
+- Záloha nastavení do souboru, i s uloženými články. Obrázky a historie čtení v ní nejsou.
 - Skrytá slova v nastavení: zprávy, které je mají v titulku, se neukážou. Slova do tří písmen musí sedět celá, u delších
   stačí začátek slova.
 
@@ -52,10 +56,15 @@ Dvojí stisk bočního tlačítka: Nastavení > Pokročilé funkce > Boční tla
 - Celá obrazovka (`CelaObrazovkaActivity`) kreslí stejné karty ze stejného úložiště a překresluje se spolu s widgetem.
   Zprávy starší než nastavený interval po otevření sama obnoví, na mobilních datech jen když je to povolené.
 - Když se nestáhne některá rubrika nebo téma, zkusí se to ještě jednou, pak se přeskočí a stav řekne, co chybí.
+- Widget a záložka Vše mají 40 zpráv, ostatní záložky aspoň 20, když tolik zpráv je. Dohromady nejvýš 120, protože na
+  každou novou zprávu z Googlu je potřeba jeden dotaz.
+- Záloha za Google (`Weby.java`): když Google nejde načíst nebo má pauzu, vezmou se zprávy z RSS ČT24, iDNES,
+  iROZHLASu, Novinek, Seznam Zpráv a Sport.cz. Stav to oznámí. Témata se hledají v titulcích a popisech.
 - `Zpravy.java` je jádro bez tříd Androidu: RSS Google Zpráv, adresa článku u vydavatele, značky `og:image`
   a `og:description` z hlavičky jeho stránky.
-- Zjištění adresy vydavatele (`Zpravy.adresyVydavatelu`) je neoficiální. Když ho Google změní, widget to oznámí a zůstanou
-  titulky s odkazy přes Google. Opravuje se jen tato metoda.
+- Zjištění adresy vydavatele (`Zpravy.adresyVydavatelu`) je neoficiální. Když ho Google změní, aplikace
+  přejde na zálohu a Google zkusí znovu za 6 hodin. Opravuje se jen tato metoda.
 - Na Google jde nejvýš jeden dotaz za sekundu. Po chybě 429 se na něj 30 minut nic neposílá.
-- iROZHLAS stahování stránek odmítá, jeho náhledy jsou z jeho vlastního RSS. Starší články je mít nemusí.
+- iROZHLAS stahování stránek odmítá, začátky článků jsou z jeho vlastního RSS. Obrázky tam má jen široké 160 bodů, proto
+  se neukazují.
 - Každý článek se zjišťuje jen jednou, náhledy a zmenšené obrázky se drží 7 dní.

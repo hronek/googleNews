@@ -10,12 +10,15 @@ import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.text.Normalizer;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -40,7 +43,11 @@ final class Zpravy {
         {"TECHNOLOGY", "Technologie"}, {"SPORTS", "Sport"}, {"SCIENCE", "Věda"}, {"ENTERTAINMENT", "Kultura a zábava"},
     };
 
-    static final int MAX_CLANKU = 40;
+    /** Začátek kódu záložky s tématem uživatele, za ním je jeho text. */
+    static final String TEMA = "T:";
+
+    /** Kolik zpráv má widget a záložka Vše, nejméně kolik ostatní záložky (když tolik zpráv je) a kolik všechny dohromady. */
+    static final int MAX_CLANKU = 40, MAX_ZALOZKA = 20, MAX_CELKEM = 120;
     private static final long NEJSTARSI_MS = 3 * 24 * 3600_000L;
     private static final int MAX_PEREX = 320;
 
@@ -70,9 +77,26 @@ final class Zpravy {
         final Set<String> pribuzne = new HashSet<>();
         /** Články jiných vydavatelů o téže události. */
         final List<Clanek> jinde = new ArrayList<>();
+        /** Kódy všech záložek, do kterých patří. */
+        final Set<String> zalozky = new LinkedHashSet<>();
+        /** Patří do widgetu a záložky Vše. */
+        boolean vyber;
+        /** Náhled přímo z RSS vydavatele. Null u zpráv z Googlu, tam se teprve zjišťuje. */
+        Nahled nahled;
 
-        String odkazGoogle() {
-            return GOOGLE + "/rss/articles/" + id + "?oc=5";
+        String odkaz() {
+            return nahled != null ? nahled.url : GOOGLE + "/rss/articles/" + id + "?oc=5";
+        }
+    }
+
+    /** Zprávy jedné rubriky, tématu nebo webu. */
+    static final class Seznam {
+        final String kod;
+        final List<Clanek> clanky;
+
+        Seznam(String kod, List<Clanek> clanky) {
+            this.kod = kod;
+            this.clanky = clanky;
         }
     }
 
@@ -96,6 +120,11 @@ final class Zpravy {
     }
 
     // ---------------------------------------------------------------- seznam zpráv
+
+    static String nazevZalozky(String kod) {
+        for (String[] r : RUBRIKY) if (r[0].equals(kod)) return r[1];
+        return kod.startsWith(TEMA) ? kod.substring(TEMA.length()) : kod;
+    }
 
     static String adresaRubriky(String kod) {
         return GOOGLE + ("HLAVNI".equals(kod) ? "/rss?" : "/rss/headlines/section/topic/" + kod + "?") + VYDANI;
@@ -144,25 +173,45 @@ final class Zpravy {
         return vysledek;
     }
 
-    /** Střídavě bere zprávy ze všech seznamů v pořadí od Googlu, bez opakování, starých zpráv, skrytých zdrojů a slov. */
-    static List<Clanek> smichej(List<List<Clanek>> seznamy, List<String> skryteZdroje, List<String> skrytaSlova, long ted) {
+    /** Střídavě bere zprávy ze všech seznamů v jejich pořadí, bez opakování, starých zpráv, skrytých zdrojů a slov. */
+    static List<Clanek> smichej(List<Seznam> seznamy, List<String> skryteZdroje, List<String> skrytaSlova, long ted) {
         List<Clanek> vysledek = new ArrayList<>();
-        Set<String> videno = new HashSet<>();
+        Map<String, Clanek> videno = new HashMap<>();
         int nejdelsi = 0;
-        for (List<Clanek> s : seznamy) nejdelsi = Math.max(nejdelsi, s.size());
+        for (Seznam s : seznamy) nejdelsi = Math.max(nejdelsi, s.clanky.size());
         for (int i = 0; i < nejdelsi; i++) {
-            for (List<Clanek> s : seznamy) {
-                if (i >= s.size()) continue;
-                Clanek c = s.get(i);
+            for (Seznam s : seznamy) {
+                if (i >= s.clanky.size()) continue;
+                Clanek c = s.clanky.get(i);
                 if (ted - c.cas > NEJSTARSI_MS || jeSkryty(c.zdroj, skryteZdroje) || maSlovo(c.titulek, skrytaSlova)) continue;
                 String klic = "t:" + zjednodus(c.titulek);
-                if (videno.contains(c.id) || videno.contains(klic)) continue;
-                videno.add(c.id);
-                videno.add(klic);
-                videno.addAll(c.pribuzne);
+                Clanek stejny = videno.getOrDefault(c.id, videno.get(klic));
+                if (stejny != null) {
+                    stejny.zalozky.add(s.kod);
+                    continue;
+                }
+                c.zalozky.add(s.kod);
+                videno.put(c.id, c);
+                videno.put(klic, c);
+                for (String p : c.pribuzne) videno.putIfAbsent(p, c);
                 vysledek.add(c);
-                if (vysledek.size() == MAX_CLANKU) return vysledek;
             }
+        }
+        return vysledek;
+    }
+
+    /** Prvních {@link #MAX_CLANKU} zpráv je výběr, další se přidávají jen do záložek, které ještě nejsou plné. */
+    static List<Clanek> vyber(List<Clanek> clanky) {
+        List<Clanek> vysledek = new ArrayList<>();
+        Map<String, Integer> pocty = new HashMap<>();
+        for (Clanek c : clanky) {
+            c.vyber = vysledek.size() < MAX_CLANKU;
+            boolean chybi = c.vyber;
+            for (String z : c.zalozky) chybi |= pocty.getOrDefault(z, 0) < MAX_ZALOZKA;
+            if (!chybi) continue;
+            for (String z : c.zalozky) pocty.merge(z, 1, Integer::sum);
+            vysledek.add(c);
+            if (vysledek.size() == MAX_CELKEM) break;
         }
         return vysledek;
     }
@@ -422,7 +471,7 @@ final class Zpravy {
         return new String(data, kodovani);
     }
 
-    private static List<Element> polozky(byte[] rss) throws IOException {
+    static List<Element> polozky(byte[] rss) throws IOException {
         try {
             DocumentBuilderFactory f = DocumentBuilderFactory.newInstance();
             try {
@@ -441,16 +490,31 @@ final class Zpravy {
         }
     }
 
-    private static String text(Element e, String znacka) {
+    static String text(Element e, String znacka) {
         NodeList l = e.getElementsByTagName(znacka);
         return l.getLength() == 0 ? "" : l.item(0).getTextContent().trim();
     }
 
-    private static long cas(String rfc1123) {
+    /** Čas ve tvaru RSS (RFC 1123) nebo ISO 8601, 0 když ho nejde přečíst. */
+    static long cas(String s) {
+        for (DateTimeFormatter f : new DateTimeFormatter[] {DateTimeFormatter.RFC_1123_DATE_TIME, DateTimeFormatter.ISO_OFFSET_DATE_TIME}) {
+            try {
+                return ZonedDateTime.parse(s, f).toInstant().toEpochMilli();
+            } catch (RuntimeException e) {
+                // zkusit další tvar
+            }
+        }
+        return 0;
+    }
+
+    static String otisk(String s) {
         try {
-            return ZonedDateTime.parse(rfc1123, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli();
-        } catch (RuntimeException e) {
-            return 0;
+            byte[] h = MessageDigest.getInstance("SHA-256").digest(s.getBytes(StandardCharsets.UTF_8));
+            StringBuilder b = new StringBuilder();
+            for (int i = 0; i < 16; i++) b.append(String.format("%02x", h[i]));
+            return b.toString();
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
         }
     }
 
@@ -470,7 +534,7 @@ final class Zpravy {
         return "";
     }
 
-    private static String uplnaAdresa(String adresa, String zaklad) {
+    static String uplnaAdresa(String adresa, String zaklad) {
         if (adresa == null || adresa.isBlank()) return null;
         try {
             String u = new URL(new URL(zaklad), adresa.trim().replace(" ", "%20")).toString();

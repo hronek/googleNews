@@ -13,7 +13,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
-import java.security.MessageDigest;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -43,6 +42,10 @@ final class Uloziste {
         long cas;
         /** Články jiných vydavatelů o téže události, vyplněné mají jen titulek, zdroj a odkaz. */
         List<Karta> jinde = new ArrayList<>();
+        /** Kódy záložek, do kterých patří. */
+        List<String> zalozky = new ArrayList<>();
+        /** Patří do widgetu a záložky Vše. */
+        boolean vyber = true;
         /** Uživatel už článek otevřel. Neukládá se, doplňuje se při čtení. */
         boolean prectena;
     }
@@ -96,6 +99,11 @@ final class Uloziste {
         p.edit().putString("skryte", String.join("\n", l)).apply();
     }
 
+    /** Adresy RSS, které si uživatel přidal. */
+    String weby() {
+        return p.getString("weby", "");
+    }
+
     /** Slova, která nesmí být v titulku. */
     String slova() {
         return p.getString("slova", "");
@@ -113,19 +121,24 @@ final class Uloziste {
     /** Celé nastavení najednou. */
     JSONObject nastaveni() throws JSONException {
         return new JSONObject().put("rubriky", new JSONArray(rubriky())).put("temata", temata())
-            .put("skryte", String.join("\n", skryteZdroje())).put("slova", slova())
+            .put("skryte", String.join("\n", skryteZdroje())).put("slova", slova()).put("weby", weby())
             .put("mobilniData", iMobilniData()).put("intervalMinut", intervalMinut());
     }
 
-    /** Uloží nastavení ve tvaru z {@link #nastaveni()}. Když je něco špatně, nezmění se nic. */
-    void ulozNastaveni(JSONObject n) throws JSONException {
+    /** Uloží nastavení ve tvaru z {@link #nastaveni()}, co v něm chybí, zůstane. Když je něco špatně, nezmění se nic. */
+    void ulozNastaveni(JSONObject nove) throws JSONException {
+        JSONObject n = nastaveni();
+        for (Iterator<String> i = n.keys(); i.hasNext(); ) {
+            String klic = i.next();
+            if (nove.has(klic)) n.put(klic, nove.get(klic));
+        }
         Set<String> rubriky = new HashSet<>();
         JSONArray a = n.getJSONArray("rubriky");
         for (String[] r : Zpravy.RUBRIKY) for (int i = 0; i < a.length(); i++) if (r[0].equals(a.getString(i))) rubriky.add(r[0]);
         int interval = n.getInt("intervalMinut");
         if (Arrays.stream(INTERVALY).noneMatch(i -> i == interval)) throw new JSONException("interval " + interval);
         p.edit().putStringSet("rubriky", rubriky).putString("temata", n.getString("temata"))
-            .putString("skryte", n.getString("skryte")).putString("slova", n.getString("slova"))
+            .putString("skryte", n.getString("skryte")).putString("slova", n.getString("slova")).putString("weby", n.getString("weby"))
             .putBoolean("mobilniData", n.getBoolean("mobilniData")).putInt("intervalMinut", interval).apply();
     }
 
@@ -205,21 +218,102 @@ final class Uloziste {
         return l;
     }
 
-    /** Zobrazená karta podle ID, nebo null, když už mezi zprávami není. */
+    /** Karty do widgetu a záložky Vše. */
+    List<Karta> vyber() {
+        List<Karta> l = karty();
+        l.removeIf(k -> !k.vyber);
+        return l;
+    }
+
+    /** Karta ze zpráv nebo uložených článků podle ID, nebo null, když už tam není. */
     Karta karta(String id) {
         for (Karta k : karty()) if (k.id.equals(id)) return k;
+        for (Karta k : ulozene()) if (k.id.equals(id)) return k;
         return null;
     }
 
-    void ulozKarty(List<Karta> karty) throws IOException {
+    /** Články uložené na později, nejnovější první. */
+    List<Karta> ulozene() {
+        List<Karta> l = new ArrayList<>();
+        JSONObject prectene = prectene();
+        try {
+            JSONArray a = new JSONArray(cti("ulozene.json", "[]"));
+            for (int i = 0; i < a.length(); i++) l.add(karta(a.getJSONObject(i)));
+        } catch (JSONException e) {
+            l.clear();
+        }
+        for (Karta k : l) k.prectena = prectene.has(k.id);
+        return l;
+    }
+
+    boolean jeUlozena(String id) {
+        for (Karta k : ulozene()) if (k.id.equals(id)) return true;
+        return false;
+    }
+
+    void ulozNaPozdeji(Karta k) throws IOException {
+        List<Karta> l = ulozene();
+        l.add(0, k);
+        zapisUlozene(l);
+    }
+
+    void odeberUlozenou(String id) throws IOException {
+        List<Karta> l = ulozene();
+        l.removeIf(k -> k.id.equals(id));
+        zapisUlozene(l);
+    }
+
+    private void zapisUlozene(List<Karta> l) throws IOException {
+        zapis("ulozene.json", pole(l).toString());
+    }
+
+    private static JSONArray pole(List<Karta> karty) throws IOException {
         JSONArray a = new JSONArray();
         try {
             for (Karta k : karty) a.put(json(k));
         } catch (JSONException e) {
             throw new IOException(e);
         }
-        zapis("karty.json", a.toString());
+        return a;
     }
+
+    void ulozKarty(List<Karta> karty) throws IOException {
+        zapis("karty.json", pole(karty).toString());
+    }
+
+    // ---------------------------------------------------------------- záloha nastavení
+
+    /** Nastavení a uložené články do souboru. Bez obrázků a historie čtení. */
+    String zaloha() throws IOException {
+        try {
+            return new JSONObject().put("aplikace", ctx.getPackageName()).put("nastaveni", nastaveni())
+                .put("ulozene", pole(ulozene())).toString(2);
+        } catch (JSONException e) {
+            throw new IOException(e);
+        }
+    }
+
+    /** Načte soubor ze {@link #zaloha()}, uložené články přidá k současným. Když soubor není v pořádku, nezmění se nic. */
+    void nactiZalohu(String obsah) throws IOException {
+        try {
+            JSONObject o = new JSONObject(obsah);
+            if (!ctx.getPackageName().equals(o.getString("aplikace"))) throw new IOException("jiná aplikace");
+            List<Karta> l = ulozene();
+            JSONArray a = o.getJSONArray("ulozene");
+            for (int i = 0; i < a.length(); i++) {
+                Karta k = karta(a.getJSONObject(i));
+                if (!k.odkaz.matches("https?://.+") || l.stream().anyMatch(x -> x.id.equals(k.id))) continue;
+                k.obrazek = ""; // obrázky v záloze nejsou
+                l.add(k);
+            }
+            ulozNastaveni(o.getJSONObject("nastaveni"));
+            zapisUlozene(l);
+        } catch (JSONException e) {
+            throw new IOException(e);
+        }
+    }
+
+    // ---------------------------------------------------------------- čtení a zápis karet
 
     private static Karta karta(JSONObject o) throws JSONException {
         Karta k = new Karta();
@@ -238,6 +332,9 @@ final class Uloziste {
             j.odkaz = jinde.getJSONObject(i).getString("odkaz");
             k.jinde.add(j);
         }
+        JSONArray zalozky = o.optJSONArray("zalozky"); // verze 3 záložky neměla
+        for (int i = 0; zalozky != null && i < zalozky.length(); i++) k.zalozky.add(zalozky.getString(i));
+        k.vyber = o.optBoolean("vyber", true);
         return k;
     }
 
@@ -245,7 +342,8 @@ final class Uloziste {
         JSONArray jinde = new JSONArray();
         for (Karta j : k.jinde) jinde.put(new JSONObject().put("titulek", j.titulek).put("zdroj", j.zdroj).put("odkaz", j.odkaz));
         return new JSONObject().put("id", k.id).put("titulek", k.titulek).put("zdroj", k.zdroj).put("odkaz", k.odkaz)
-            .put("perex", k.perex).put("obrazek", k.obrazek).put("cas", k.cas).put("jinde", jinde);
+            .put("perex", k.perex).put("obrazek", k.obrazek).put("cas", k.cas).put("jinde", jinde)
+            .put("zalozky", new JSONArray(k.zalozky)).put("vyber", k.vyber);
     }
 
     /** ID přečtených článků a čas otevření. */
@@ -308,6 +406,7 @@ final class Uloziste {
             throw new IOException(e);
         }
         zapis("nahledy.json", vse.toString());
+        for (Karta k : ulozene()) pouzite.add(k.obrazek);
         File[] soubory = slozkaObrazku(ctx).listFiles();
         if (soubory != null) for (File f : soubory) if (!pouzite.contains(f.getName())) f.delete();
     }
@@ -357,23 +456,12 @@ final class Uloziste {
             new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG));
         File slozka = slozkaObrazku(ctx);
         slozka.mkdirs();
-        String jmeno = otisk(id) + ".jpg";
+        String jmeno = Zpravy.otisk(id) + ".jpg";
         try (FileOutputStream ven = new FileOutputStream(new File(slozka, jmeno))) {
             maly.compress(Bitmap.CompressFormat.JPEG, 82, ven);
         }
         cely.recycle();
         maly.recycle();
         return jmeno;
-    }
-
-    private static String otisk(String s) {
-        try {
-            byte[] h = MessageDigest.getInstance("SHA-256").digest(s.getBytes(StandardCharsets.UTF_8));
-            StringBuilder b = new StringBuilder();
-            for (int i = 0; i < 16; i++) b.append(String.format("%02x", h[i]));
-            return b.toString();
-        } catch (java.security.NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
     }
 }

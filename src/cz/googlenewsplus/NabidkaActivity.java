@@ -11,6 +11,7 @@ import android.text.Spanned;
 import android.text.style.StyleSpan;
 import android.widget.ArrayAdapter;
 import android.widget.Toast;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -40,6 +41,18 @@ public final class NabidkaActivity extends Activity {
     private void moznosti(AlertDialog.Builder b, Uloziste u, Uloziste.Karta k) {
         List<String> popisy = new ArrayList<>();
         List<Runnable> akce = new ArrayList<>();
+        boolean ulozena = u.jeUlozena(k.id);
+        popisy.add(ulozena ? "Odebrat z uložených" : "Uložit na později");
+        akce.add(() -> {
+            try {
+                if (ulozena) u.odeberUlozenou(k.id);
+                else u.ulozNaPozdeji(k);
+                Toast.makeText(this, ulozena ? "Odebráno" : "Najdeš ho v záložce Uložené", Toast.LENGTH_SHORT).show();
+            } catch (IOException e) {
+                Toast.makeText(this, "Článek nejde uložit", Toast.LENGTH_LONG).show();
+            }
+            ZpravyWidget.prekresli(this);
+        });
         popisy.add("Sdílet");
         akce.add(() -> sdilej(k));
         popisy.add("Skrýt zdroj " + k.zdroj);

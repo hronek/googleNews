@@ -29,7 +29,7 @@ public final class ZpravyWidget extends AppWidgetProvider {
     @Override
     public void onUpdate(Context ctx, AppWidgetManager m, int[] ids) {
         ObnovaJob.naplanuj(ctx);
-        if (new Uloziste(ctx).karty().isEmpty()) ObnovaJob.hned(ctx);
+        if (new Uloziste(ctx).vyber().isEmpty()) ObnovaJob.hned(ctx);
         prekresli(ctx);
     }
 
@@ -78,7 +78,7 @@ public final class ZpravyWidget extends AppWidgetProvider {
         v.setPendingIntentTemplate(R.id.seznam, PendingIntent.getActivity(ctx, 2,
             new Intent(ctx, OtevriActivity.class), PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
         v.setEmptyView(R.id.seznam, R.id.prazdno);
-        v.setRemoteAdapter(R.id.seznam, seznam(ctx, u.karty()));
+        v.setRemoteAdapter(R.id.seznam, seznam(ctx, u.vyber()));
         m.updateAppWidget(ids, v);
     }
 
