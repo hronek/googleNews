@@ -20,7 +20,7 @@ import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Stejné zprávy jako ve widgetu, ale přes celý displej. Otevírá se tlačítkem ve widgetu. */
+/** Stejné zprávy jako ve widgetu, ale přes celý displej. Otevírá se ikonou aplikace a tlačítkem ve widgetu. */
 public final class CelaObrazovkaActivity extends Activity {
     /** Právě zobrazená obrazovka, aby se překreslila spolu s widgetem. */
     private static volatile CelaObrazovkaActivity zobrazena;
@@ -51,7 +51,7 @@ public final class CelaObrazovkaActivity extends Activity {
         seznam = findViewById(R.id.seznam);
         seznam.setEmptyView(findViewById(R.id.prazdno));
         seznam.setAdapter(karty);
-        seznam.setOnItemClickListener((l, v, i, id) -> OtevriActivity.otevri(this, karty.getItem(i).odkaz));
+        seznam.setOnItemClickListener((l, v, i, id) -> OtevriActivity.otevri(this, karty.getItem(i).id, karty.getItem(i).odkaz));
         int okraj = seznam.getPaddingBottom();
         koren.setOnApplyWindowInsetsListener((v, i) -> {
             Insets o = i.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
@@ -60,13 +60,15 @@ public final class CelaObrazovkaActivity extends Activity {
             seznam.setPaddingRelative(seznam.getPaddingStart(), 0, seznam.getPaddingEnd(), okraj + o.bottom);
             return WindowInsets.CONSUMED;
         });
+        ObnovaJob.naplanuj(this); // obnovovat i bez widgetu na ploše
     }
 
     @Override
     protected void onStart() {
         super.onStart();
         zobrazena = this;
-        ukaz(ObnovaJob.cekaRucni(this) ? ZpravyWidget.stavRucni(this) : ZpravyWidget.stav(new Uloziste(this)));
+        ukaz(ZpravyWidget.stav(this));
+        ObnovaJob.kdyzJsouStare(this);
     }
 
     @Override
@@ -159,8 +161,18 @@ public final class CelaObrazovkaActivity extends Activity {
             TextView perex = v.findViewById(R.id.perex);
             perex.setVisibility(k.perex.isEmpty() ? View.GONE : View.VISIBLE);
             perex.setText(k.perex);
-            ((TextView) v.findViewById(R.id.titulek)).setText(k.titulek);
+            perex.setTextColor(getColor(k.prectena ? R.color.text_precteny : R.color.text_vedlejsi));
+            TextView titulek = v.findViewById(R.id.titulek);
+            titulek.setText(k.titulek);
+            titulek.setTextColor(getColor(k.prectena ? R.color.text_precteny : R.color.text));
+            obrazek.setImageAlpha(k.prectena ? ZpravyWidget.PRECTENA_ALFA : 255);
             ((TextView) v.findViewById(R.id.zdroj)).setText(ZpravyWidget.zdroj(k));
+            TextView jinde = v.findViewById(R.id.jinde);
+            jinde.setVisibility(k.jinde.isEmpty() ? View.GONE : View.VISIBLE);
+            jinde.setText(ZpravyWidget.jinde(k));
+            jinde.setOnClickListener(x -> startActivity(NabidkaActivity.zamer(CelaObrazovkaActivity.this, NabidkaActivity.JINDE, k.id)));
+            v.findViewById(R.id.vic).setOnClickListener(
+                x -> startActivity(NabidkaActivity.zamer(CelaObrazovkaActivity.this, NabidkaActivity.MOZNOSTI, k.id)));
             return v;
         }
     }

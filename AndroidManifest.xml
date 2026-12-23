@@ -10,19 +10,26 @@
         android:label="@string/nazev"
         android:theme="@style/Nastaveni">
 
-        <activity android:name=".NastaveniActivity" android:exported="true" android:windowSoftInputMode="adjustResize">
+        <activity android:name=".NastaveniActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+
+        <!-- vlastní úloha, aby tlačítko ve widgetu otevřelo vždy zprávy, i když jsou na pozadí otevřená nastavení -->
+        <activity
+            android:name=".CelaObrazovkaActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="cz.googlenewsplus.cela">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
 
-        <!-- vlastní úloha, aby tlačítko ve widgetu otevřelo vždy zprávy, i když jsou na pozadí otevřená nastavení -->
         <activity
-            android:name=".CelaObrazovkaActivity"
+            android:name=".NabidkaActivity"
+            android:excludeFromRecents="true"
             android:exported="false"
-            android:launchMode="singleTask"
-            android:taskAffinity="cz.googlenewsplus.cela" />
+            android:taskAffinity=""
+            android:theme="@style/Okno" />
 
         <activity
             android:name=".OtevriActivity"

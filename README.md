@@ -1,7 +1,7 @@
 # Zprávy+
 
-Lehká aplikace pro Android s widgetem, který nahrazuje Google Discover. Tlačítkem ve widgetu jdou stejné zprávy otevřít
-přes celý displej. Výběr a pořadí zpráv bere z Google Zpráv (české vydání), obrázek a začátek článku si telefon stáhne
+Lehká aplikace pro Android s widgetem, který nahrazuje Google Discover. Ikonou aplikace nebo tlačítkem ve widgetu jdou
+stejné zprávy otevřít přes celý displej. V telefonu se jmenuje Zprávy+, v kódu Google News Plus (`cz.googlenewsplus`). Výběr a pořadí zpráv bere z Google Zpráv (české vydání), obrázek a začátek článku si telefon stáhne
 přímo od vydavatele. Google je v Česku od prosince 2022 u vydavatelů z EU neukazuje.
 
 Jen pro osobní použití: podmínky RSS Google Zpráv jiné nedovolují, APK proto nikde nezveřejňovat.
@@ -32,11 +32,26 @@ něj nejde nainstalovanou aplikaci aktualizovat, jen odinstalovat a nainstalovat
 6. Nastavení > Baterie > Limity používání na pozadí > Aplikace, které se nikdy neuspí: přidat Zprávy+. Jinak může
    One UI automatickou obnovu časem zastavit.
 
+Kdo má ještě starou aplikaci Moje zprávy (`cz.mojezpravy`, verze 1 a 2): Zprávy+ se nainstalují vedle ní jako nová
+aplikace. Opsat nastavení, vyměnit widget a starou odinstalovat.
+
+Dvojí stisk bočního tlačítka: Nastavení > Pokročilé funkce > Boční tlačítko > Dvojí stisknutí > Zprávy+.
+
+## Co umí
+
+- „Píší i: …“ na kartě ukáže titulky jiných vydavatelů o téže události. Google je posílá rovnou v seznamu zpráv.
+- Přečtené karty zešednou, pamatují se 7 dní.
+- Nabídka ⋮ na kartě: sdílet, skrýt zdroj. Skrývá se jen v telefonu, vrátit zdroj jde v nastavení.
+- Skrytá slova v nastavení: zprávy, které je mají v titulku, se neukážou. Slova do tří písmen musí sedět celá, u delších
+  stačí začátek slova.
+
 ## Jak to funguje
 
 - Obnova běží každých 30 minut na Wi-Fi, na mobilních datech tlačítkem ve widgetu. Interval (15 minut až 4 hodiny)
   i mobilní data jdou změnit v nastavení. Když telefon spí, může Android obnovu odložit.
 - Celá obrazovka (`CelaObrazovkaActivity`) kreslí stejné karty ze stejného úložiště a překresluje se spolu s widgetem.
+  Zprávy starší než nastavený interval po otevření sama obnoví, na mobilních datech jen když je to povolené.
+- Když se nestáhne některá rubrika nebo téma, zkusí se to ještě jednou, pak se přeskočí a stav řekne, co chybí.
 - `Zpravy.java` je jádro bez tříd Androidu: RSS Google Zpráv, adresa článku u vydavatele, značky `og:image`
   a `og:description` z hlavičky jeho stránky.
 - Zjištění adresy vydavatele (`Zpravy.adresyVydavatelu`) je neoficiální. Když ho Google změní, widget to oznámí a zůstanou

@@ -3,9 +3,9 @@ package cz.googlenewsplus;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -17,6 +17,7 @@ public final class ZpravyTest {
     public static void main(String[] args) throws Exception {
         seznam();
         michani();
+        slova();
         adresa();
         nahledy();
         irozhlas();
@@ -46,21 +47,39 @@ public final class ZpravyTest {
 
     private static void seznam() throws Exception {
         List<Zpravy.Clanek> l = rss(polozka("CBMi_a-1", "„Příliš“ žluťoučký – kůň &amp; spol.", "Seznam Zprávy", CAS,
-            "&lt;ol&gt;&lt;li&gt;&lt;a href=\"https://news.google.com/rss/articles/CBMi_b-2?oc=5\"&gt;X&lt;/a&gt;"));
+            odkaz("CBMi_a-1", "„Příliš“ žluťoučký – kůň", "Seznam Zprávy") + odkaz("CBMi_b-2", "Kůň &amp;amp; jiní", "TN.cz")
+                + odkaz("CBMi_c-3", "Ještě jednou", "Seznam Zprávy")));
         ma("RSS: počet", 1, l.size());
         ma("RSS: titulek bez zdroje", "„Příliš“ žluťoučký – kůň & spol.", l.get(0).titulek);
         ma("RSS: zdroj", "Seznam Zprávy", l.get(0).zdroj);
         ma("RSS: čas", 1798020000000L, l.get(0).cas);
-        ma("RSS: příbuzné články", Collections.singleton("CBMi_b-2"), l.get(0).pribuzne);
+        ma("RSS: příbuzné články", Set.of("CBMi_a-1", "CBMi_b-2", "CBMi_c-3"), l.get(0).pribuzne);
+        ma("RSS: jinde bez sebe a téhož zdroje", 1, l.get(0).jinde.size());
+        Zpravy.Clanek j = l.get(0).jinde.get(0);
+        ma("RSS: jinde titulek a zdroj", "CBMi_b-2 | Kůň & jiní | TN.cz", j.id + " | " + j.titulek + " | " + j.zdroj);
+    }
+
+    /** Jeden článek ze skupiny, přesně jak ho posílá Google. */
+    private static String odkaz(String id, String titulek, String zdroj) {
+        return "&lt;li&gt;&lt;a href=\"https://news.google.com/rss/articles/" + id + "?oc=5\" target=\"_blank\"&gt;" + titulek
+            + "&lt;/a&gt;&amp;nbsp;&amp;nbsp;&lt;font color=\"#6f6f6f\"&gt;" + zdroj + "&lt;/font&gt;&lt;/li&gt;";
+    }
+
+    private static void slova() {
+        ma("skrytá slova: začátek delšího slova", true, Zpravy.maSlovo("Čeští fotbalisté slaví", List.of("Fotbal")));
+        ma("skrytá slova: krátké jen celé", false, Zpravy.maSlovo("Muž byl odsouzen", List.of("ODS")));
+        ma("skrytá slova: krátké celé", true, Zpravy.maSlovo("Sněm ODS: volba", List.of("ods")));
+        ma("skrytá slova: ne uprostřed slova", false, Zpravy.maSlovo("Minifotbal", List.of("fotbal")));
+        ma("skrytá slova: víc slov", true, Zpravy.maSlovo("Nová Ulice: co bude", List.of("", "nová ulice")));
     }
 
     private static void michani() throws Exception {
         List<Zpravy.Clanek> a = rss(polozka("a1", "První", "iDNES.cz", CAS, "/articles/b1"), polozka("a2", "Druhá", "Novinky", CAS, ""),
             polozka("a3", "Stará", "ČT24", "Wed, 09 Dec 2026 10:00:00 GMT", ""));
         List<Zpravy.Clanek> b = rss(polozka("b1", "První jinak", "ČT24", CAS, ""), polozka("b2", "PRVNÍ!", "ČT24", CAS, ""),
-            polozka("b3", "Třetí", "ČT24", CAS, ""));
+            polozka("b3", "Třetí", "ČT24", CAS, ""), polozka("b4", "Počasí na víkend", "ČT24", CAS, ""));
         StringBuilder s = new StringBuilder();
-        for (Zpravy.Clanek c : Zpravy.smichej(List.of(a, b), List.of("novinky", ""), TED)) s.append(c.id).append(' ');
+        for (Zpravy.Clanek c : Zpravy.smichej(List.of(a, b), List.of("novinky", ""), List.of("počasí"), TED)) s.append(c.id).append(' ');
         ma("míchání: bez opakování, starých a skrytých", "a1 b3 ", s.toString());
     }
 
@@ -103,7 +122,7 @@ public final class ZpravyTest {
         for (String r : new String[] {"HLAVNI", "NATION", "WORLD", "TECHNOLOGY"}) seznamy.add(Zpravy.seznam(Zpravy.adresaRubriky(r)));
         seznamy.add(Zpravy.seznam(Zpravy.adresaTematu("Brno")));
         ma("živě: téma vrací zprávy", true, !seznamy.get(4).isEmpty());
-        List<Zpravy.Clanek> vyber = Zpravy.smichej(seznamy, List.of(), System.currentTimeMillis());
+        List<Zpravy.Clanek> vyber = Zpravy.smichej(seznamy, List.of(), List.of(), System.currentTimeMillis());
         long seznamKb = Zpravy.preneseno.get() / 1024;
         Map<String, Zpravy.Nahled> ir = Zpravy.irozhlas();
         ExecutorService ex = Executors.newFixedThreadPool(6);

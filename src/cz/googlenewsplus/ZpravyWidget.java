@@ -14,20 +14,23 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /** Widget: posuvný seznam karet s obrázkem, titulkem a začátkem článku. */
 public final class ZpravyWidget extends AppWidgetProvider {
     private static final String OBNOVIT = "cz.googlenewsplus.OBNOVIT";
     private static final Locale CS = new Locale("cs", "CZ");
+    /** Průhlednost obrázku u přečtené karty. */
+    static final int PRECTENA_ALFA = 110;
 
     @Override
     public void onUpdate(Context ctx, AppWidgetManager m, int[] ids) {
-        boolean prazdny = new Uloziste(ctx).karty().isEmpty();
-        vykresli(ctx, prazdny);
         ObnovaJob.naplanuj(ctx);
-        if (prazdny) ObnovaJob.hned(ctx);
+        if (new Uloziste(ctx).karty().isEmpty()) ObnovaJob.hned(ctx);
+        prekresli(ctx);
     }
 
     @Override
@@ -53,9 +56,12 @@ public final class ZpravyWidget extends AppWidgetProvider {
     }
 
     /** Překreslí widget i otevřenou celou obrazovku. */
-    static void vykresli(Context ctx, boolean obnovujeSe) {
+    static void prekresli(Context ctx) {
+        vykresli(ctx, stav(ctx));
+    }
+
+    static void vykresli(Context ctx, String stav) {
         Uloziste u = new Uloziste(ctx);
-        String stav = obnovujeSe ? "Obnovuji…" : stav(u);
         CelaObrazovkaActivity.prekresli(stav);
         AppWidgetManager m = AppWidgetManager.getInstance(ctx);
         int[] ids = ids(ctx, m);
@@ -86,6 +92,11 @@ public final class ZpravyWidget extends AppWidgetProvider {
         return pripojeno ? "Obnovuji…" : "Bez připojení, obnovím hned po připojení";
     }
 
+    /** Stav k zobrazení, dokud ruční obnova čeká nebo běží, tak její. */
+    static String stav(Context ctx) {
+        return ObnovaJob.cekaRucni(ctx) ? stavRucni(ctx) : stav(new Uloziste(ctx));
+    }
+
     static String stav(Uloziste u) {
         String kdy = u.obnoveno() == 0 ? "" : "Obnoveno " + kdy(u.obnoveno());
         if (u.chyba().isEmpty()) return kdy;
@@ -100,11 +111,21 @@ public final class ZpravyWidget extends AppWidgetProvider {
             // karty se při posouvání používají znovu, proto se vše nastavuje pokaždé
             v.setViewVisibility(R.id.obrazek, k.obrazek.isEmpty() ? View.GONE : View.VISIBLE);
             if (!k.obrazek.isEmpty()) v.setImageViewUri(R.id.obrazek, Uloziste.uriObrazku(k.obrazek));
+            v.setInt(R.id.obrazek, "setImageAlpha", k.prectena ? PRECTENA_ALFA : 255);
             v.setTextViewText(R.id.titulek, k.titulek);
+            // barvy z prostředků, aby platily i po přepnutí tmavého režimu
+            v.setColor(R.id.titulek, "setTextColor", k.prectena ? R.color.text_precteny : R.color.text);
+            v.setColor(R.id.perex, "setTextColor", k.prectena ? R.color.text_precteny : R.color.text_vedlejsi);
             v.setViewVisibility(R.id.perex, k.perex.isEmpty() ? View.GONE : View.VISIBLE);
             v.setTextViewText(R.id.perex, k.perex);
             v.setTextViewText(R.id.zdroj, zdroj(k));
-            v.setOnClickFillInIntent(R.id.karta, new Intent().putExtra(OtevriActivity.ODKAZ, k.odkaz));
+            v.setViewVisibility(R.id.jinde, k.jinde.isEmpty() ? View.GONE : View.VISIBLE);
+            v.setTextViewText(R.id.jinde, jinde(k));
+            v.setOnClickFillInIntent(R.id.karta, new Intent().putExtra(OtevriActivity.ID, k.id).putExtra(OtevriActivity.ODKAZ, k.odkaz));
+            v.setOnClickFillInIntent(R.id.jinde, new Intent().putExtra(OtevriActivity.ID, k.id)
+                .putExtra(NabidkaActivity.DRUH, NabidkaActivity.JINDE));
+            v.setOnClickFillInIntent(R.id.vic, new Intent().putExtra(OtevriActivity.ID, k.id)
+                .putExtra(NabidkaActivity.DRUH, NabidkaActivity.MOZNOSTI));
             b.addItem(k.id.hashCode(), v);
         }
         return b.build();
@@ -112,6 +133,12 @@ public final class ZpravyWidget extends AppWidgetProvider {
 
     static String zdroj(Uloziste.Karta k) {
         return k.zdroj + " · " + kdy(k.cas);
+    }
+
+    static String jinde(Uloziste.Karta k) {
+        Set<String> zdroje = new LinkedHashSet<>();
+        for (Uloziste.Karta j : k.jinde) zdroje.add(j.zdroj);
+        return "Píší i: " + String.join(", ", zdroje);
     }
 
     /** Skutečný čas místo „před 2 h“, aby údaj platil i dlouho po poslední obnově. */

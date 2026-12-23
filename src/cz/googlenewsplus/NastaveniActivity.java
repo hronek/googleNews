@@ -3,6 +3,7 @@ package cz.googlenewsplus;
 import android.app.Activity;
 import android.graphics.Insets;
 import android.os.Bundle;
+import android.view.View;
 import android.view.WindowInsets;
 import android.widget.ArrayAdapter;
 import android.widget.CheckBox;
@@ -15,19 +16,22 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
+import org.json.JSONArray;
+import org.json.JSONException;
 
-/** Jediná obrazovka aplikace: rubriky, vlastní témata a skryté zdroje. */
+/** Nastavení: rubriky, vlastní témata, skryté zdroje a slova, obnova. Skryté zdroje platí hned, ostatní po uložení. */
 public final class NastaveniActivity extends Activity {
-    /** Nabízené intervaly obnovy v minutách, méně než 15 Android nedovolí. */
-    private static final int[] INTERVALY = {15, 30, 60, 120, 240};
+    /** Ve stejném pořadí jako {@link Uloziste#INTERVALY}. */
     private static final String[] POPISY_INTERVALU =
         {"Každých 15 minut", "Každých 30 minut", "Každou hodinu", "Každé 2 hodiny", "Každé 4 hodiny"};
 
     private final Map<String, CheckBox> rubriky = new LinkedHashMap<>();
     private Uloziste u;
-    private EditText temata, skryte;
+    private EditText temata, slova;
     private CheckBox mobilniData;
     private Spinner interval;
+    /** Vrátil se skrytý zdroj, jeho zprávy je potřeba znovu stáhnout. */
+    private boolean obnovit;
 
     @Override
     protected void onCreate(Bundle stav) {
@@ -52,14 +56,22 @@ public final class NastaveniActivity extends Activity {
             rubriky.put(r[0], c);
         }
         temata = findViewById(R.id.temata);
-        skryte = findViewById(R.id.skryte);
+        slova = findViewById(R.id.slova);
         mobilniData = findViewById(R.id.mobilniData);
         temata.setText(u.temata());
-        skryte.setText(u.skryte());
+        slova.setText(u.slova());
         mobilniData.setChecked(u.iMobilniData());
         interval = findViewById(R.id.interval);
         interval.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, POPISY_INTERVALU));
-        for (int i = 0; i < INTERVALY.length; i++) if (INTERVALY[i] == u.intervalMinut()) interval.setSelection(i);
+        for (int i = 0; i < Uloziste.INTERVALY.length; i++) if (Uloziste.INTERVALY[i] == u.intervalMinut()) interval.setSelection(i);
+        findViewById(R.id.skryt).setOnClickListener(v -> {
+            EditText novy = findViewById(R.id.novyZdroj);
+            if (novy.getText().toString().isBlank()) return;
+            u.skryjZdroj(novy.getText().toString());
+            novy.setText("");
+            ukazSkryte();
+            ZpravyWidget.prekresli(this);
+        });
         findViewById(R.id.ulozit).setOnClickListener(v -> uloz());
     }
 
@@ -67,6 +79,30 @@ public final class NastaveniActivity extends Activity {
     protected void onResume() {
         super.onResume();
         ((TextView) findViewById(R.id.spotreba)).setText(u.spotreba());
+        ukazSkryte();
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        if (obnovit) ZpravyWidget.obnov(this);
+        obnovit = false;
+    }
+
+    private void ukazSkryte() {
+        LinearLayout seznam = findViewById(R.id.skryteZdroje);
+        seznam.removeAllViews();
+        for (String z : u.skryteZdroje()) {
+            View radek = getLayoutInflater().inflate(R.layout.radek_zdroje, seznam, false);
+            ((TextView) radek.findViewById(R.id.nazevZdroje)).setText(z);
+            radek.findViewById(R.id.vratit).setContentDescription("Vrátit " + z);
+            radek.findViewById(R.id.vratit).setOnClickListener(v -> {
+                u.vratZdroj(z);
+                obnovit = true;
+                ukazSkryte();
+            });
+            seznam.addView(radek);
+        }
     }
 
     private void uloz() {
@@ -76,10 +112,16 @@ public final class NastaveniActivity extends Activity {
             Toast.makeText(this, "Vyber aspoň jednu rubriku nebo zadej téma", Toast.LENGTH_LONG).show();
             return;
         }
-        u.ulozNastaveni(vybrane, temata.getText().toString(), skryte.getText().toString(), mobilniData.isChecked(),
-            INTERVALY[interval.getSelectedItemPosition()]);
+        try {
+            u.ulozNastaveni(u.nastaveni().put("rubriky", new JSONArray(vybrane)).put("temata", temata.getText().toString())
+                .put("slova", slova.getText().toString()).put("mobilniData", mobilniData.isChecked())
+                .put("intervalMinut", Uloziste.INTERVALY[interval.getSelectedItemPosition()]));
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        }
         ObnovaJob.naplanuj(this);
         ZpravyWidget.obnov(this);
+        obnovit = false;
         Toast.makeText(this, "Uloženo, zprávy se obnovují", Toast.LENGTH_SHORT).show();
         finish();
     }

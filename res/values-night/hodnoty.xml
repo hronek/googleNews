@@ -4,5 +4,7 @@
     <color name="karta">#1F2125</color>
     <color name="text">#E8E9EB</color>
     <color name="text_vedlejsi">#A9ADB4</color>
+    <color name="text_precteny">#7F838A</color>
+    <color name="odkaz">#8AB8E6</color>
     <bool name="svetly">false</bool>
 </resources>

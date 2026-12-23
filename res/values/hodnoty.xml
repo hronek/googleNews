@@ -5,6 +5,8 @@
     <color name="karta">#FFFFFF</color>
     <color name="text">#1B1C1E</color>
     <color name="text_vedlejsi">#565A60</color>
+    <color name="text_precteny">#7A7E85</color>
+    <color name="odkaz">#1F5F99</color>
     <color name="ikona_pozadi">#1F4E79</color>
     <bool name="svetly">true</bool>
     <dimen name="radek">48dp</dimen>
@@ -14,6 +16,10 @@
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowLightStatusBar">@bool/svetly</item>
         <item name="android:windowLightNavigationBar">@bool/svetly</item>
+    </style>
+    <style name="Okno" parent="Nastaveni">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
     </style>
     <style name="Nadpis">
         <item name="android:layout_width">match_parent</item>

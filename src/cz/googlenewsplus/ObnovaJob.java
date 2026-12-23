@@ -6,10 +6,12 @@ import android.app.job.JobScheduler;
 import android.app.job.JobService;
 import android.content.ComponentName;
 import android.content.Context;
+import android.net.ConnectivityManager;
 import android.util.Log;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -58,6 +60,16 @@ public final class ObnovaJob extends JobService {
         if (js.schedule(b.setExpedited(true).build()) != JobScheduler.RESULT_SUCCESS) js.schedule(b.setExpedited(false).build());
     }
 
+    /** Po otevření celé obrazovky: obnoví zprávy, které jsou starší než nastavený interval. Wi-Fi a pauzu respektuje. */
+    static void kdyzJsouStare(Context ctx) {
+        Uloziste u = new Uloziste(ctx);
+        long ted = System.currentTimeMillis();
+        if (ted - u.obnoveno() < intervalMs(u) || ted < u.pauzaDo() || cekaRucni(ctx)) return;
+        ConnectivityManager c = ctx.getSystemService(ConnectivityManager.class);
+        boolean prvni = u.obnoveno() == 0; // po instalaci nečekat na Wi-Fi, jinak by obrazovka zůstala prázdná
+        if (prvni || c.getActiveNetwork() != null && (u.iMobilniData() || !c.isActiveNetworkMetered())) ZpravyWidget.obnov(ctx);
+    }
+
     /** Obnova na přání uživatele čeká na spuštění nebo právě běží. */
     static boolean cekaRucni(Context ctx) {
         return ctx.getSystemService(JobScheduler.class).getPendingJob(RUCNI) != null;
@@ -89,7 +101,7 @@ public final class ObnovaJob extends JobService {
     private static void obnov(Context ctx, AtomicBoolean stop) {
         Uloziste u = new Uloziste(ctx);
         if (System.currentTimeMillis() < u.pauzaDo()) {
-            ZpravyWidget.vykresli(ctx, false);
+            ZpravyWidget.vykresli(ctx, ZpravyWidget.stav(u));
             return;
         }
         long predtim = Zpravy.preneseno.get();
@@ -111,17 +123,28 @@ public final class ObnovaJob extends JobService {
         }
         u.prictiData(Zpravy.preneseno.get() - predtim);
         u.ulozStav(uspech, chyba);
-        ZpravyWidget.vykresli(ctx, false);
+        ZpravyWidget.vykresli(ctx, ZpravyWidget.stav(u));
     }
 
     /** @return upozornění pro uživatele, nebo prázdný text */
     private static String stahni(Context ctx, Uloziste u, AtomicBoolean stop) throws IOException {
-        List<String> adresy = new ArrayList<>();
-        for (String[] r : Zpravy.RUBRIKY) if (u.rubriky().contains(r[0])) adresy.add(Zpravy.adresaRubriky(r[0]));
-        for (String t : Uloziste.radky(u.temata())) adresy.add(Zpravy.adresaTematu(t));
+        Map<String, String> adresy = new LinkedHashMap<>(); // název seznamu a jeho adresa
+        for (String[] r : Zpravy.RUBRIKY) if (u.rubriky().contains(r[0])) adresy.put(r[1], Zpravy.adresaRubriky(r[0]));
+        for (String t : Uloziste.radky(u.temata())) adresy.put(t, Zpravy.adresaTematu(t));
         List<List<Zpravy.Clanek>> seznamy = new ArrayList<>();
-        for (String a : adresy) seznamy.add(Zpravy.seznam(a));
-        List<Zpravy.Clanek> clanky = Zpravy.smichej(seznamy, Uloziste.radky(u.skryte()), System.currentTimeMillis());
+        List<String> nenacteno = new ArrayList<>();
+        for (Map.Entry<String, String> a : adresy.entrySet()) {
+            try {
+                seznamy.add(Zpravy.seznam(a.getValue()));
+            } catch (Zpravy.PrilisDotazuException e) {
+                throw e;
+            } catch (IOException e) {
+                Log.w(TAG, "Seznam nejde stáhnout: " + a.getKey(), e);
+                nenacteno.add(a.getKey());
+                if (nenacteno.size() == adresy.size()) throw e;
+            }
+        }
+        List<Zpravy.Clanek> clanky = Zpravy.smichej(seznamy, u.skryteZdroje(), Uloziste.radky(u.slova()), System.currentTimeMillis());
         if (clanky.isEmpty()) return adresy.isEmpty() ? "Vyber v nastavení aspoň jednu rubriku" : "Žádné zprávy";
 
         Map<String, Uloziste.Ulozeny> nahledy = new ConcurrentHashMap<>(u.nahledy());
@@ -135,7 +158,7 @@ public final class ObnovaJob extends JobService {
             for (int i = 0; i < chybi.size() && !stop.get(); i += SKUPINA) {
                 if (prubezne) {
                     u.ulozKarty(karty(clanky, nahledy));
-                    ZpravyWidget.vykresli(ctx, true);
+                    ZpravyWidget.vykresli(ctx, "Obnovuji…");
                 }
                 bezAdresy += skupina(u, chybi.subList(i, Math.min(chybi.size(), i + SKUPINA)), nahledy, irozhlas);
             }
@@ -143,7 +166,8 @@ public final class ObnovaJob extends JobService {
             u.ulozNahledy(nahledy);
             u.ulozKarty(karty(clanky, nahledy));
         }
-        return bezAdresy >= 5 && bezAdresy > chybi.size() * 0.8 ? "Google změnil odkazy, náhledy teď nejdou" : "";
+        if (bezAdresy >= 5 && bezAdresy > chybi.size() * 0.8) return "Google změnil odkazy, náhledy teď nejdou";
+        return nenacteno.isEmpty() ? "" : "Nenačetlo se: " + String.join(", ", nenacteno);
     }
 
     /** Zjistí náhledy pro několik článků. @return u kolika z nich Google nevydal adresu */
@@ -223,6 +247,13 @@ public final class ObnovaJob extends JobService {
                 if (!n.url.isEmpty()) k.odkaz = n.url;
                 k.perex = n.perex;
                 k.obrazek = n.obrazek;
+            }
+            for (Zpravy.Clanek z : c.jinde) {
+                Uloziste.Karta j = new Uloziste.Karta();
+                j.titulek = z.titulek;
+                j.zdroj = z.zdroj;
+                j.odkaz = z.odkazGoogle();
+                k.jinde.add(j);
             }
             l.add(k);
         }

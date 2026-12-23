@@ -36,14 +36,45 @@
                 android:minLines="2" />
 
             <TextView style="@style/Nadpis" android:text="Skryté zdroje" />
-            <TextView style="@style/Popis" android:text="Jeden na řádek, jak je uvedený na kartě. Stačí část názvu." />
+            <TextView style="@style/Popis" android:text="Zdroj skryješ i nabídkou ⋮ na kartě. Tady ho můžeš kdykoli vrátit, změna platí hned." />
+
+            <LinearLayout
+                android:id="@+id/skryteZdroje"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical">
+
+                <EditText
+                    android:id="@+id/novyZdroj"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:hint="Název nebo jeho část"
+                    android:importantForAutofill="no"
+                    android:inputType="textNoSuggestions" />
+
+                <Button
+                    android:id="@+id/skryt"
+                    style="?android:attr/borderlessButtonStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Skrýt" />
+            </LinearLayout>
+
+            <TextView style="@style/Nadpis" android:text="Skrytá slova" />
+            <TextView style="@style/Popis" android:text="Jedno na řádek. Zprávy, které je mají v titulku, se neukážou. Stačí začátek slova, fotbal skryje i fotbalisty." />
 
             <EditText
-                android:id="@+id/skryte"
+                android:id="@+id/slova"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="top"
-                android:hint="Blesk"
+                android:hint="horoskop"
                 android:importantForAutofill="no"
                 android:inputType="textMultiLine|textNoSuggestions"
                 android:minLines="2" />

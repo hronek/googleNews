@@ -66,8 +66,10 @@ final class Zpravy {
     static final class Clanek {
         String id, titulek, zdroj;
         long cas;
-        /** ID dalších článků o téže události, podle nich se vyřazují opakované zprávy. */
+        /** ID všech článků o téže události, podle nich se vyřazují opakované zprávy. */
         final Set<String> pribuzne = new HashSet<>();
+        /** Články jiných vydavatelů o téže události. */
+        final List<Clanek> jinde = new ArrayList<>();
 
         String odkazGoogle() {
             return GOOGLE + "/rss/articles/" + id + "?oc=5";
@@ -103,8 +105,15 @@ final class Zpravy {
         return GOOGLE + "/rss/search?q=" + URLEncoder.encode(tema + " when:3d", "UTF-8") + "&" + VYDANI;
     }
 
+    /** Stáhne seznam zpráv, po chybě to jednou zkusí znovu. */
     static List<Clanek> seznam(String adresa) throws IOException {
-        return ctiSeznam(stahni(adresa, null, null, null, 4_000_000).data);
+        try {
+            return ctiSeznam(stahni(adresa, null, null, null, 4_000_000).data);
+        } catch (PrilisDotazuException e) {
+            throw e;
+        } catch (IOException e) {
+            return ctiSeznam(stahni(adresa, null, null, null, 4_000_000).data);
+        }
     }
 
     static List<Clanek> ctiSeznam(byte[] rss) throws IOException {
@@ -119,15 +128,24 @@ final class Zpravy {
                 c.titulek = c.titulek.substring(0, c.titulek.length() - c.zdroj.length() - 3).trim();
             }
             c.cas = cas(text(e, "pubDate"));
-            Matcher m = Pattern.compile("/articles/([A-Za-z0-9_-]+)").matcher(text(e, "description"));
+            String skupina = text(e, "description");
+            Matcher m = Pattern.compile("/articles/([A-Za-z0-9_-]+)").matcher(skupina);
             while (m.find()) c.pribuzne.add(m.group(1));
+            m = Pattern.compile("/articles/([A-Za-z0-9_-]+)[^>]*>(.*?)</a>[^<]*<font[^>]*>(.*?)</font>").matcher(skupina);
+            while (m.find()) {
+                Clanek j = new Clanek();
+                j.id = m.group(1);
+                j.titulek = bezEntit(m.group(2)).trim();
+                j.zdroj = bezEntit(m.group(3)).trim();
+                if (!j.id.equals(c.id) && !j.zdroj.equals(c.zdroj)) c.jinde.add(j);
+            }
             vysledek.add(c);
         }
         return vysledek;
     }
 
-    /** Střídavě bere zprávy ze všech seznamů v pořadí od Googlu, bez opakování, starých zpráv a skrytých zdrojů. */
-    static List<Clanek> smichej(List<List<Clanek>> seznamy, List<String> skryteZdroje, long ted) {
+    /** Střídavě bere zprávy ze všech seznamů v pořadí od Googlu, bez opakování, starých zpráv, skrytých zdrojů a slov. */
+    static List<Clanek> smichej(List<List<Clanek>> seznamy, List<String> skryteZdroje, List<String> skrytaSlova, long ted) {
         List<Clanek> vysledek = new ArrayList<>();
         Set<String> videno = new HashSet<>();
         int nejdelsi = 0;
@@ -136,7 +154,7 @@ final class Zpravy {
             for (List<Clanek> s : seznamy) {
                 if (i >= s.size()) continue;
                 Clanek c = s.get(i);
-                if (ted - c.cas > NEJSTARSI_MS || jeSkryty(c.zdroj, skryteZdroje)) continue;
+                if (ted - c.cas > NEJSTARSI_MS || jeSkryty(c.zdroj, skryteZdroje) || maSlovo(c.titulek, skrytaSlova)) continue;
                 String klic = "t:" + zjednodus(c.titulek);
                 if (videno.contains(c.id) || videno.contains(klic)) continue;
                 videno.add(c.id);
@@ -149,11 +167,21 @@ final class Zpravy {
         return vysledek;
     }
 
-    private static boolean jeSkryty(String zdroj, List<String> skryte) {
+    static boolean jeSkryty(String zdroj, List<String> skryte) {
         String z = zjednodus(zdroj);
         for (String s : skryte) {
             String h = zjednodus(s);
             if (!h.isEmpty() && z.contains(h)) return true;
+        }
+        return false;
+    }
+
+    /** Je v titulku některé ze slov? Slova do tří písmen musí sedět celá, u delších stačí začátek slova (fotbal, fotbalisté). */
+    static boolean maSlovo(String titulek, List<String> slova) {
+        String t = " " + zjednodus(titulek) + " ";
+        for (String s : slova) {
+            String h = zjednodus(s);
+            if (!h.isEmpty() && t.contains(" " + h + (h.length() <= 3 ? " " : ""))) return true;
         }
         return false;
     }
