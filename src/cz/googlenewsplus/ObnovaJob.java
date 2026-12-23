@@ -87,7 +87,8 @@ public final class ObnovaJob extends JobService {
                 // první pravidelná obnova přijde hned po ruční, ta by jen zbytečně opakovala dotazy
                 Uloziste u = new Uloziste(this);
                 boolean cerstve = System.currentTimeMillis() - u.obnoveno() < intervalMs(u) / 4;
-                if (!stop.get() && !(cerstve && parametry.getJobId() == PRAVIDELNA)) obnov(this, stop);
+                boolean pravidelna = parametry.getJobId() == PRAVIDELNA;
+                if (!stop.get() && !(cerstve && pravidelna) && obnov(this, stop)) Upozorneni.zpracuj(this, u, pravidelna);
             }
             if (!stop.get()) jobFinished(parametry, false);
         }, "obnova").start();
@@ -101,7 +102,8 @@ public final class ObnovaJob extends JobService {
         return parametry.getJobId() == RUCNI;
     }
 
-    private static void obnov(Context ctx, AtomicBoolean stop) {
+    /** @return povedlo se */
+    private static boolean obnov(Context ctx, AtomicBoolean stop) {
         Uloziste u = new Uloziste(ctx);
         long predtim = Zpravy.preneseno.get();
         boolean uspech = false;
@@ -119,6 +121,7 @@ public final class ObnovaJob extends JobService {
         u.prictiData(Zpravy.preneseno.get() - predtim);
         u.ulozStav(uspech, chyba);
         ZpravyWidget.vykresli(ctx, ZpravyWidget.stav(u));
+        return uspech;
     }
 
     /** @return upozornění pro uživatele, nebo prázdný text */
@@ -149,8 +152,8 @@ public final class ObnovaJob extends JobService {
         if (seznamy.stream().allMatch(s -> s.clanky.isEmpty())) throw new IOException("nenačetl se žádný seznam");
         if (!nenacteno.isEmpty()) upozorneni += (upozorneni.isEmpty() ? "" : ". ") + "Nenačetlo se: " + String.join(", ", nenacteno);
 
-        List<Zpravy.Clanek> clanky = Zpravy.vyber(
-            Zpravy.smichej(seznamy, u.skryteZdroje(), Uloziste.radky(u.slova()), System.currentTimeMillis()));
+        List<Zpravy.Clanek> vse = Zpravy.smichej(seznamy, u.skryteZdroje(), Uloziste.radky(u.slova()), System.currentTimeMillis());
+        List<Zpravy.Clanek> clanky = Zpravy.vyber(u.razeni() ? u.zajem().serad(vse) : vse);
         if (clanky.isEmpty()) return "Žádné zprávy";
         try {
             nahledy(ctx, u, clanky, stop);

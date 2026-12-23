@@ -35,6 +35,14 @@
                 android:inputType="textMultiLine|textCapSentences"
                 android:minLines="2" />
 
+            <CheckBox
+                android:id="@+id/upozorneni"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="@dimen/radek"
+                android:text="Upozornit na nové zprávy k tématům"
+                android:textSize="16sp" />
+
             <TextView style="@style/Nadpis" android:text="Moje weby" />
             <TextView style="@style/Popis" android:text="Adresy RSS, jedna na řádek. Ukazují se články za poslední tři dny." />
 
@@ -91,6 +99,25 @@
                 android:importantForAutofill="no"
                 android:inputType="textMultiLine|textNoSuggestions"
                 android:minLines="2" />
+
+            <TextView style="@style/Nadpis" android:text="Řazení" />
+
+            <CheckBox
+                android:id="@+id/razeni"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="@dimen/radek"
+                android:text="Řadit podle toho, co čtu"
+                android:textSize="16sp" />
+
+            <TextView android:id="@+id/historie" style="@style/Popis" />
+
+            <Button
+                android:id="@+id/vymazat"
+                style="?android:attr/borderlessButtonStyle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Vymazat historii čtení" />
 
             <TextView style="@style/Nadpis" android:text="Automatická obnova" />
             <TextView style="@style/Popis" android:text="Když telefon spí, může ji Android odložit." />

@@ -20,6 +20,7 @@ public final class ZpravyTest {
         slova();
         vyber();
         weby();
+        zajem();
         adresa();
         nahledy();
         irozhlas();
@@ -109,6 +110,28 @@ public final class ZpravyTest {
         s.clear();
         for (int i = 0; i < 12; i++) s.add(new Zpravy.Seznam("R" + i, mnoho("r" + i + "x", 70)));
         ma("výběr: strop dohromady", Zpravy.MAX_CELKEM, Zpravy.vyber(Zpravy.smichej(s, List.of(), List.of(), TED)).size());
+    }
+
+    private static void zajem() {
+        Zajem z = new Zajem();
+        List<Zpravy.Clanek> l = mnoho("Zpráva číslo ", 60);
+        l.get(30).titulek = "Hokejisté Komety porazili Spartu";
+        l.get(50).titulek = "Hokejová Kometa slaví";
+        l.get(20).zdroj = "Root.cz";
+        for (int i = 0; i < Zajem.ZACATEK - 1; i++) z.otevrel("Hokejisté Komety zase vyhráli", "Root.cz", TED);
+        ma("řazení: málo přečtených nic nemění", l, z.serad(l));
+        z.otevrel("Hokej", "X", TED);
+        List<Zpravy.Clanek> s = z.serad(l);
+        ma("řazení: nic se neztratí", new java.util.HashSet<>(l), new java.util.HashSet<>(s));
+        // třicátá předběhne jen devět zpráv, desátou z nich je dvacátá, která se sama posunula
+        ma("řazení: zajímavé nahoru, nejvýš o 10 míst", "10 21 40", s.indexOf(l.get(20)) + " " + s.indexOf(l.get(30)) + " " + s.indexOf(l.get(50)));
+        int nejvic = 0;
+        for (Zpravy.Clanek c : l) nejvic = Math.max(nejvic, Math.abs(l.indexOf(c) - s.indexOf(c)));
+        ma("řazení: nikdo se neposune o víc", true, nejvic <= Zajem.POSUN);
+        ma("řazení: společný základ slov", "[hokej, komet]", Zajem.zaklady("Hokejisté Komety 2026 podle").toString());
+        double vaha = z.zdroje.get("root cz");
+        z.otevrel("Jiné", "X", TED + 30 * 24 * 3600_000L);
+        ma("řazení: zájem po měsíci slábne", true, z.zdroje.get("root cz") < vaha * 0.5);
     }
 
     private static void weby() throws Exception {

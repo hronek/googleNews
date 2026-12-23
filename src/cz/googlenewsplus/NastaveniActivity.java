@@ -1,8 +1,12 @@
 package cz.googlenewsplus;
 
+import static android.Manifest.permission.POST_NOTIFICATIONS;
+
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Insets;
 import android.os.Bundle;
 import android.util.Log;
@@ -39,7 +43,7 @@ public final class NastaveniActivity extends Activity {
     private final Map<String, CheckBox> rubriky = new LinkedHashMap<>();
     private Uloziste u;
     private EditText temata, weby, slova;
-    private CheckBox mobilniData;
+    private CheckBox mobilniData, razeni, upozorneni;
     private Spinner interval;
     /** Vrátil se skrytý zdroj, jeho zprávy je potřeba znovu stáhnout. */
     private boolean obnovit;
@@ -68,6 +72,16 @@ public final class NastaveniActivity extends Activity {
         slova = findViewById(R.id.slova);
         weby = findViewById(R.id.weby);
         mobilniData = findViewById(R.id.mobilniData);
+        razeni = findViewById(R.id.razeni);
+        upozorneni = findViewById(R.id.upozorneni);
+        upozorneni.setOnClickListener(v -> povolOznameni());
+        findViewById(R.id.vymazat).setOnClickListener(v -> new AlertDialog.Builder(this).setTitle("Vymazat historii čtení?")
+            .setMessage("Přečtené karty budou zase vypadat jako nové a řazení podle čtení začne od začátku.")
+            .setPositiveButton("Vymazat", (d, i) -> {
+                u.vymazHistorii();
+                ukazHistorii();
+                ZpravyWidget.prekresli(this);
+            }).setNegativeButton("Zrušit", null).show());
         interval = findViewById(R.id.interval);
         interval.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, POPISY_INTERVALU));
         napln();
@@ -97,7 +111,28 @@ public final class NastaveniActivity extends Activity {
         weby.setText(u.weby());
         slova.setText(u.slova());
         mobilniData.setChecked(u.iMobilniData());
+        razeni.setChecked(u.razeni());
+        upozorneni.setChecked(u.upozorneni());
         for (int i = 0; i < Uloziste.INTERVALY.length; i++) if (Uloziste.INTERVALY[i] == u.intervalMinut()) interval.setSelection(i);
+    }
+
+    private void ukazHistorii() {
+        ((TextView) findViewById(R.id.historie)).setText("Zdroje a slova z článků, které otevíráš, posunou podobné zprávy nejvýš o "
+            + Zajem.POSUN + " míst nahoru. Začne to působit po " + Zajem.ZACATEK + " otevřených článcích, zatím: " + u.zajem().otevreno
+            + ". Počítá se jen v telefonu.");
+    }
+
+    private void povolOznameni() {
+        if (upozorneni.isChecked() && checkSelfPermission(POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[] {POST_NOTIFICATIONS}, 1);
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int pozadavek, String[] opravneni, int[] vysledky) {
+        if (vysledky.length > 0 && vysledky[0] == PackageManager.PERMISSION_GRANTED) return;
+        upozorneni.setChecked(false);
+        Toast.makeText(this, "Oznámení jsou zakázaná v nastavení telefonu", Toast.LENGTH_LONG).show();
     }
 
     private void vyberSoubor(Intent i, int pozadavek) {
@@ -122,6 +157,7 @@ public final class NastaveniActivity extends Activity {
                     u.nactiZalohu(new String(dovnitr.readNBytes(5_000_000), StandardCharsets.UTF_8));
                 }
                 napln();
+                povolOznameni();
                 ukazSkryte();
                 ObnovaJob.naplanuj(this);
                 ZpravyWidget.obnov(this);
@@ -138,6 +174,7 @@ public final class NastaveniActivity extends Activity {
         super.onResume();
         ((TextView) findViewById(R.id.spotreba)).setText(u.spotreba());
         ukazSkryte();
+        ukazHistorii();
     }
 
     @Override
@@ -182,6 +219,7 @@ public final class NastaveniActivity extends Activity {
         try {
             u.ulozNastaveni(u.nastaveni().put("rubriky", new JSONArray(vybrane)).put("temata", temata.getText().toString())
                 .put("weby", String.join("\n", adresy)).put("slova", slova.getText().toString()).put("mobilniData", mobilniData.isChecked())
+                .put("razeni", razeni.isChecked()).put("upozorneni", upozorneni.isChecked())
                 .put("intervalMinut", Uloziste.INTERVALY[interval.getSelectedItemPosition()]));
         } catch (JSONException e) {
             throw new IllegalStateException(e);

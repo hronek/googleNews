@@ -1,12 +1,20 @@
 package cz.googlenewsplus;
 
+import static android.Manifest.permission.POST_NOTIFICATIONS;
+import static cz.googlenewsplus.Uloziste.ULOZENE;
+import static cz.googlenewsplus.Uloziste.VSE;
+
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Insets;
 import android.graphics.Rect;
 import android.os.Bundle;
+import android.speech.tts.TextToSpeech;
 import android.util.LruCache;
 import android.view.View;
 import android.view.ViewGroup;
@@ -26,7 +34,7 @@ import java.util.concurrent.Executors;
 
 /** Stejné zprávy jako ve widgetu, ale přes celý displej. Otevírá se ikonou aplikace a tlačítkem ve widgetu. */
 public final class CelaObrazovkaActivity extends Activity {
-    private static final String VSE = "VSE", ULOZENE = "ULOZENE";
+    private static final String ZALOZKA = "zalozka";
     /** Právě zobrazená obrazovka, aby se překreslila spolu s widgetem. */
     private static volatile CelaObrazovkaActivity zobrazena;
 
@@ -35,8 +43,31 @@ public final class CelaObrazovkaActivity extends Activity {
     private final Karty karty = new Karty();
     private ListView seznam;
     private LinearLayout zalozky;
-    /** Kód otevřené záložky: {@link #VSE}, {@link #ULOZENE}, rubrika, téma nebo {@link Weby#KOD}. */
+    /** Kód otevřené záložky, viz {@link Uloziste#zalozka}. */
     private String zalozka = VSE;
+    private ImageView cteni;
+
+    /** Otevře obrazovku rovnou na záložce. */
+    static Intent zamer(Context ctx, String zalozka) {
+        return new Intent(ctx, CelaObrazovkaActivity.class).putExtra(ZALOZKA, zalozka);
+    }
+
+    /** Čtení nahlas začalo nebo skončilo. */
+    static void cteniZmeneno() {
+        CelaObrazovkaActivity a = zobrazena;
+        if (a != null) a.runOnUiThread(a::ukazCteni);
+    }
+
+    /** Nabídne stažení českého hlasu. */
+    static void chybiHlas() {
+        CelaObrazovkaActivity a = zobrazena;
+        if (a == null) return;
+        try {
+            a.startActivity(new Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA));
+        } catch (ActivityNotFoundException e) {
+            // zůstane hláška, že hlas chybí
+        }
+    }
 
     static void prekresli(String stav) {
         CelaObrazovkaActivity a = zobrazena;
@@ -50,12 +81,14 @@ public final class CelaObrazovkaActivity extends Activity {
         View koren = findViewById(android.R.id.background);
         koren.setBackgroundColor(getColor(R.color.pozadi));
         koren.setClipToOutline(false);
-        findViewById(R.id.cela).setVisibility(View.GONE);
+        cteni = findViewById(R.id.cela); // na celé obrazovce je místo zvětšení čtení nahlas
+        cteni.setOnClickListener(v -> prepniCteni());
         // jen tady: widget vodorovné posouvání neumí, proto záložky nejsou ve společném rozvržení
         View pas = getLayoutInflater().inflate(R.layout.zalozky, (ViewGroup) koren, false);
         ((ViewGroup) koren).addView(pas, 1);
         zalozky = pas.findViewById(R.id.zalozky);
-        if (ulozeno != null) zalozka = ulozeno.getString("zalozka", VSE);
+        if (ulozeno != null) zalozka = ulozeno.getString(ZALOZKA, VSE);
+        else if (getIntent().hasExtra(ZALOZKA)) zalozka = getIntent().getStringExtra(ZALOZKA);
         findViewById(R.id.nastaveni).setOnClickListener(v -> startActivity(new Intent(this, NastaveniActivity.class)));
         findViewById(R.id.obnovit).setOnClickListener(v -> {
             ZpravyWidget.obnov(this);
@@ -79,13 +112,36 @@ public final class CelaObrazovkaActivity extends Activity {
     @Override
     protected void onSaveInstanceState(Bundle kam) {
         super.onSaveInstanceState(kam);
-        kam.putString("zalozka", zalozka);
+        kam.putString(ZALOZKA, zalozka);
+    }
+
+    @Override
+    protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        if (i.hasExtra(ZALOZKA)) otevriZalozku(i.getStringExtra(ZALOZKA));
+    }
+
+    private void ukazCteni() {
+        cteni.setImageResource(CteniService.bezi() ? R.drawable.ic_zastavit : R.drawable.ic_cist);
+        cteni.setContentDescription(CteniService.bezi() ? "Zastavit čtení" : "Číst nahlas");
+    }
+
+    private void prepniCteni() {
+        if (CteniService.bezi()) CteniService.zastav(this);
+        else if (checkSelfPermission(POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) CteniService.spust(this, zalozka);
+        else requestPermissions(new String[] {POST_NOTIFICATIONS}, 1); // kvůli tlačítkům Další a Zastavit v liště
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int pozadavek, String[] opravneni, int[] vysledky) {
+        CteniService.spust(this, zalozka); // bez oznámení se čte taky, zastavit jde tady
     }
 
     @Override
     protected void onStart() {
         super.onStart();
         zobrazena = this;
+        ukazCteni();
         ukaz(ZpravyWidget.stav(this));
         ObnovaJob.kdyzJsouStare(this);
     }
@@ -115,7 +171,7 @@ public final class CelaObrazovkaActivity extends Activity {
         }
         Uloziste u = new Uloziste(this);
         ukazZalozky(u);
-        karty.nastav(kartyZalozky(u));
+        karty.nastav(u.zalozka(zalozka));
         if (ctena == null) {
             if (prvni != null) seznam.setSelection(0);
             return;
@@ -123,14 +179,6 @@ public final class CelaObrazovkaActivity extends Activity {
         for (int i = 0; i < karty.getCount(); i++) {
             if (karty.getItem(i).id.equals(ctena)) seznam.setSelectionFromTop(i, posun);
         }
-    }
-
-    private List<Uloziste.Karta> kartyZalozky(Uloziste u) {
-        if (zalozka.equals(VSE)) return u.vyber();
-        if (zalozka.equals(ULOZENE)) return u.ulozene();
-        List<Uloziste.Karta> l = u.karty();
-        l.removeIf(k -> !k.zalozky.contains(zalozka));
-        return l;
     }
 
     /** Záložky podle nastavení. Když je z čeho vybírat jen Vše a jedna rubrika, neukazují se. */
@@ -167,7 +215,7 @@ public final class CelaObrazovkaActivity extends Activity {
         zalozka = kod;
         Uloziste u = new Uloziste(this);
         ukazZalozky(u);
-        karty.nastav(kartyZalozky(u));
+        karty.nastav(u.zalozka(zalozka));
         seznam.setSelection(0);
         posunNaVybranou();
     }

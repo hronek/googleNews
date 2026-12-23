@@ -3,6 +3,17 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- upozornění na témata a čtení nahlas -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
 
     <application
         android:allowBackup="false"
@@ -47,6 +58,8 @@
         </receiver>
 
         <service android:name=".ObnovaJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <service android:name=".CteniService" android:exported="false" android:foregroundServiceType="mediaPlayback" />
 
         <!-- Obrázky si čte domovská obrazovka, proto musí být poskytovatel přístupný. Vydává jen náhledy zpráv. -->
         <provider android:name=".ObrazkyProvider" android:authorities="cz.googlenewsplus.obrazky" android:exported="true" />

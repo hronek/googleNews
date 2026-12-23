@@ -30,7 +30,7 @@ public final class OtevriActivity extends Activity {
             Toast.makeText(a, "V telefonu není prohlížeč", Toast.LENGTH_LONG).show();
             return;
         }
-        new Uloziste(a).oznacPrectenou(id);
+        new Uloziste(a).oznacPrectenou(id, true);
         ZpravyWidget.prekresli(a);
     }
 }

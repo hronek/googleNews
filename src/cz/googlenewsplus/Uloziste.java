@@ -33,6 +33,7 @@ final class Uloziste {
     /** Rozměr uložených obrázků, menší mají stejný poměr stran. */
     static final int SIRKA = 1000, VYSKA = 563;
     private static final int NEJMENSI_SIRKA = 200;
+    static final String VSE = "VSE", ULOZENE = "ULOZENE";
     /** Nabízené intervaly obnovy v minutách, méně než 15 Android nedovolí. */
     static final int[] INTERVALY = {15, 30, 60, 120, 240};
 
@@ -113,6 +114,16 @@ final class Uloziste {
         return p.getBoolean("mobilniData", false);
     }
 
+    /** Řadit zprávy podle toho, co uživatel čte. */
+    boolean razeni() {
+        return p.getBoolean("razeni", true);
+    }
+
+    /** Upozorňovat na nové zprávy k tématům. */
+    boolean upozorneni() {
+        return p.getBoolean("upozorneni", false);
+    }
+
     /** Jak často se zprávy obnovují samy. */
     int intervalMinut() {
         return p.getInt("intervalMinut", 30);
@@ -122,7 +133,8 @@ final class Uloziste {
     JSONObject nastaveni() throws JSONException {
         return new JSONObject().put("rubriky", new JSONArray(rubriky())).put("temata", temata())
             .put("skryte", String.join("\n", skryteZdroje())).put("slova", slova()).put("weby", weby())
-            .put("mobilniData", iMobilniData()).put("intervalMinut", intervalMinut());
+            .put("mobilniData", iMobilniData()).put("intervalMinut", intervalMinut())
+            .put("razeni", razeni()).put("upozorneni", upozorneni());
     }
 
     /** Uloží nastavení ve tvaru z {@link #nastaveni()}, co v něm chybí, zůstane. Když je něco špatně, nezmění se nic. */
@@ -139,7 +151,8 @@ final class Uloziste {
         if (Arrays.stream(INTERVALY).noneMatch(i -> i == interval)) throw new JSONException("interval " + interval);
         p.edit().putStringSet("rubriky", rubriky).putString("temata", n.getString("temata"))
             .putString("skryte", n.getString("skryte")).putString("slova", n.getString("slova")).putString("weby", n.getString("weby"))
-            .putBoolean("mobilniData", n.getBoolean("mobilniData")).putInt("intervalMinut", interval).apply();
+            .putBoolean("mobilniData", n.getBoolean("mobilniData")).putInt("intervalMinut", interval)
+            .putBoolean("razeni", n.getBoolean("razeni")).putBoolean("upozorneni", n.getBoolean("upozorneni")).apply();
     }
 
     static List<String> radky(String s) {
@@ -222,6 +235,15 @@ final class Uloziste {
     List<Karta> vyber() {
         List<Karta> l = karty();
         l.removeIf(k -> !k.vyber);
+        return l;
+    }
+
+    /** Karty jedné záložky, viz kódy {@link #VSE}, {@link #ULOZENE}, rubriky, témata a {@link Weby#KOD}. */
+    List<Karta> zalozka(String kod) {
+        if (kod.equals(VSE)) return vyber();
+        if (kod.equals(ULOZENE)) return ulozene();
+        List<Karta> l = karty();
+        l.removeIf(k -> !k.zalozky.contains(kod));
         return l;
     }
 
@@ -348,24 +370,87 @@ final class Uloziste {
 
     /** ID přečtených článků a čas otevření. */
     private JSONObject prectene() {
+        return objekt("prectene.json");
+    }
+
+    /** @param otevrel uživatel si článek sám otevřel, počítá se i do řazení */
+    void oznacPrectenou(String id, boolean otevrel) {
+        JSONObject prectene = prectene();
+        long ted = System.currentTimeMillis();
         try {
-            return new JSONObject(cti("prectene.json", "{}"));
-        } catch (JSONException e) {
-            return new JSONObject();
+            Karta k = otevrel && razeni() ? karta(id) : null; // i když už ho slyšel nahlas, otevření je zájem
+            if (k != null) {
+                Zajem z = zajem();
+                z.otevrel(k.titulek, k.zdroj, ted);
+                ulozZajem(z);
+            }
+            zapis("prectene.json", bezStarych(prectene, ted).put(id, ted).toString());
+        } catch (JSONException | IOException e) {
+            Log.w("ZpravyPlus", "Přečtený článek nejde uložit", e); // karta jen nezešedne
         }
     }
 
-    void oznacPrectenou(String id) {
-        JSONObject nove = new JSONObject(), stare = prectene();
-        long ted = System.currentTimeMillis();
+    /** Vynechá záznamy, jejichž čas je starší než 7 dní. */
+    static JSONObject bezStarych(JSONObject casy, long ted) throws JSONException {
+        JSONObject nove = new JSONObject();
+        for (Iterator<String> i = casy.keys(); i.hasNext(); ) {
+            String s = i.next();
+            if (ted - casy.getLong(s) < PLATNOST_MS) nove.put(s, casy.getLong(s));
+        }
+        return nove;
+    }
+
+    // ---------------------------------------------------------------- řazení a upozornění
+
+    /** Co se zatím ví o zájmech uživatele. */
+    Zajem zajem() {
+        Zajem z = new Zajem();
+        JSONObject o = objekt("zajem.json");
+        z.otevreno = o.optInt("otevreno");
+        z.celkem = o.optDouble("celkem", 0);
+        z.slablo = o.optLong("slablo");
+        nactiVahy(o.optJSONObject("zdroje"), z.zdroje);
+        nactiVahy(o.optJSONObject("slova"), z.slova);
+        return z;
+    }
+
+    private static void nactiVahy(JSONObject o, Map<String, Double> kam) {
+        if (o == null) return;
+        for (Iterator<String> i = o.keys(); i.hasNext(); ) {
+            String s = i.next();
+            kam.put(s, o.optDouble(s, 0));
+        }
+    }
+
+    private void ulozZajem(Zajem z) throws JSONException, IOException {
+        zapis("zajem.json", new JSONObject().put("otevreno", z.otevreno).put("celkem", z.celkem).put("slablo", z.slablo)
+            .put("zdroje", new JSONObject(z.zdroje)).put("slova", new JSONObject(z.slova)).toString());
+    }
+
+    /** Zapomene přečtené články i to, co se z nich odvodilo pro řazení. */
+    void vymazHistorii() {
+        new File(ctx.getFilesDir(), "prectene.json").delete();
+        new File(ctx.getFilesDir(), "zajem.json").delete();
+    }
+
+    /** Podle témat titulky, které už uživatel mohl vidět, a kdy naposledy vyšly v seznamu. */
+    JSONObject oznamene() {
+        return objekt("oznamene.json");
+    }
+
+    void ulozOznamene(JSONObject o) {
         try {
-            for (Iterator<String> i = stare.keys(); i.hasNext(); ) {
-                String s = i.next();
-                if (ted - stare.getLong(s) < PLATNOST_MS) nove.put(s, stare.getLong(s));
-            }
-            zapis("prectene.json", nove.put(id, ted).toString());
-        } catch (JSONException | IOException e) {
-            Log.w("ZpravyPlus", "Přečtený článek nejde uložit", e); // karta jen nezešedne
+            zapis("oznamene.json", o.toString());
+        } catch (IOException e) {
+            Log.w("ZpravyPlus", "Upozorněné zprávy nejdou uložit", e);
+        }
+    }
+
+    private JSONObject objekt(String soubor) {
+        try {
+            return new JSONObject(cti(soubor, "{}"));
+        } catch (JSONException e) {
+            return new JSONObject();
         }
     }
 

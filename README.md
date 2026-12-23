@@ -45,6 +45,13 @@ Dvojí stisk bočního tlačítka: Nastavení > Pokročilé funkce > Boční tla
 - Nabídka ⋮ na kartě: uložit na později, sdílet, skrýt zdroj. Skrývá se jen v telefonu, vrátit zdroj jde v nastavení.
 - Záložky na celé obrazovce: Vše, vybrané rubriky, témata, Moje weby a Uložené.
 - Moje weby: v nastavení jde přidat libovolné RSS (jen formát RSS, Atom ne).
+- Řazení podle čtení: zdroje a slova z otevřených článků posunou podobné zprávy nejvýš o 10 míst nahoru, nic neskryjí.
+  Působí po 20 otevřených článcích, počítá se jen v telefonu. V nastavení jde vypnout a historie čtení vymazat.
+- Upozornění na nové zprávy k tématům, ve výchozím stavu vypnuté. Chodí po automatické obnově, nejvýš jedno na téma a jen
+  na články mladší 12 hodin. První obnova po zapnutí si jen zapamatuje, co už vyšlo.
+- Čtení nahlas: reproduktor na celé obrazovce čte nepřečtené zprávy otevřené záložky, i se zhasnutým displejem. V oznámení
+  jde přeskočit na další nebo čtení zastavit, při hovoru a hlášení navigace se samo pozastaví. Přečtené i přeskočené
+  zprávy zešednou, takže příště čtení pokračuje za nimi. Potřebuje v telefonu český hlas.
 - Záloha nastavení do souboru, i s uloženými články. Obrázky a historie čtení v ní nejsou.
 - Skrytá slova v nastavení: zprávy, které je mají v titulku, se neukážou. Slova do tří písmen musí sedět celá, u delších
   stačí začátek slova.
@@ -60,6 +67,8 @@ Dvojí stisk bočního tlačítka: Nastavení > Pokročilé funkce > Boční tla
   každou novou zprávu z Googlu je potřeba jeden dotaz.
 - Záloha za Google (`Weby.java`): když Google nejde načíst nebo má pauzu, vezmou se zprávy z RSS ČT24, iDNES,
   iROZHLASu, Novinek, Seznam Zpráv a Sport.cz. Stav to oznámí. Témata se hledají v titulcích a popisech.
+- Čtení nahlas (`CteniService`) převádí hlas do souboru a přehrává ho samo. Android 17 totiž bez hlášení umlčí zvuk
+  z pozadí každé aplikaci, která nemá službu v popředí, a hlasy běží v jiné aplikaci.
 - `Zpravy.java` je jádro bez tříd Androidu: RSS Google Zpráv, adresa článku u vydavatele, značky `og:image`
   a `og:description` z hlavičky jeho stránky.
 - Zjištění adresy vydavatele (`Zpravy.adresyVydavatelu`) je neoficiální. Když ho Google změní, aplikace
