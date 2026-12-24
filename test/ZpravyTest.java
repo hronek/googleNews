@@ -19,7 +19,10 @@ public final class ZpravyTest {
         michani();
         slova();
         vyber();
+        vyberWebu();
+        kategorie();
         weby();
+        temata();
         zajem();
         adresa();
         nahledy();
@@ -103,13 +106,70 @@ public final class ZpravyTest {
     private static void vyber() {
         List<Zpravy.Seznam> s = new ArrayList<>();
         for (String k : List.of("A", "B", "C")) s.add(new Zpravy.Seznam(k, mnoho(k, 70)));
-        List<Zpravy.Clanek> l = Zpravy.vyber(Zpravy.smichej(s, List.of(), List.of(), TED));
+        List<Zpravy.Clanek> l = Zpravy.vyber(Zpravy.smichej(s, List.of(), List.of(), TED), List.of());
         ma("výběr: 40 do Vše, 20 do každé záložky", "60 40 20", l.size() + " " + l.stream().filter(c -> c.vyber).count()
             + " " + l.stream().filter(c -> c.zalozky.contains("C")).count());
-        ma("výběr: jediná rubrika", 40, Zpravy.vyber(Zpravy.smichej(s.subList(0, 1), List.of(), List.of(), TED)).size());
+        ma("výběr: jediná rubrika", 40, Zpravy.vyber(Zpravy.smichej(s.subList(0, 1), List.of(), List.of(), TED), List.of()).size());
         s.clear();
         for (int i = 0; i < 12; i++) s.add(new Zpravy.Seznam("R" + i, mnoho("r" + i + "x", 70)));
-        ma("výběr: strop dohromady", Zpravy.MAX_CELKEM, Zpravy.vyber(Zpravy.smichej(s, List.of(), List.of(), TED)).size());
+        ma("výběr: strop dohromady", Zpravy.MAX_CELKEM, Zpravy.vyber(Zpravy.smichej(s, List.of(), List.of(), TED), List.of()).size());
+    }
+
+    /** Dvě rubriky a daný počet webů po 30 článcích, první článek prvního webu je i v rubrice. */
+    private static List<Zpravy.Clanek> sWeby(int webu) {
+        List<Zpravy.Seznam> s = new ArrayList<>();
+        for (String k : List.of("A", "B")) s.add(new Zpravy.Seznam(k, mnoho(k, 70)));
+        for (int i = 0; i < webu; i++) s.add(new Zpravy.Seznam(Weby.kod("w" + i), mnoho("w" + i + "x", 30)));
+        s.get(2).clanky.get(0).titulek = "A5";
+        return Zpravy.smichej(s, List.of(), List.of(), TED);
+    }
+
+    private static void vyberWebu() {
+        List<Zpravy.Clanek> vse = sWeby(3), mimo = Zpravy.oddelWeby(vse);
+        List<Zpravy.Clanek> l = Zpravy.vyber(vse, mimo);
+        ma("weby mimo výběr: ve výběru jen společný článek", "40 1", l.stream().filter(c -> c.vyber).count()
+            + " " + l.stream().filter(c -> c.vyber && c.zalozky.stream().anyMatch(Weby::jeWeb)).count());
+        ma("weby mimo výběr: každý web má 20 článků", "20 20 20", String.join(" ", List.of("w0", "w1", "w2").stream()
+            .map(w -> "" + l.stream().filter(c -> c.zalozky.contains(Weby.kod(w))).count()).toList()));
+        ma("weby ve výběru: střídají se s rubrikami", 23L, Zpravy.vyber(sWeby(3), List.of()).stream().filter(c -> c.vyber && c.jenZWebu()).count());
+        ma("weby: strop webů neubírá rubrikám", "300 40", spocti(sWeby(20)));
+
+        List<Zpravy.Clanek> jenWeby = Zpravy.smichej(List.of(new Zpravy.Seznam(Weby.kod("w"), mnoho("w", 5))), List.of(), List.of(), TED);
+        ma("weby mimo výběr: když nic jiného není, zůstanou", "0 5", Zpravy.oddelWeby(jenWeby).size() + " " + jenWeby.size());
+
+        ma("názvy webů", "{WEBY:https://www.root.cz/a=Root.cz, root.cz/a, WEBY:https://root.cz/b=Root.cz, root.cz/b, WEBY:https://www.x.cz/rss=x.cz}",
+            Weby.nazvy(List.of("https://www.root.cz/a", "https://root.cz/b", "https://www.x.cz/rss"),
+                Map.of("https://www.root.cz/a", "Root.cz", "https://root.cz/b", "Root.cz")).toString());
+    }
+
+    private static void kategorie() {
+        String weby = "a.cz/rss\n\n Věda \nb.cz/rss\na.cz/rss\nPrázdná\nSport\nc.cz/rss\nVěda\nd.cz/rss";
+        ma("kategorie: weby pod názvem, nezařazené zvlášť, stejný název se spojí, opakovaná adresa platí poprvé",
+            "{=[a.cz/rss], Věda=[b.cz/rss, d.cz/rss], Prázdná=[], Sport=[c.cz/rss]}", Weby.kategorie(weby).toString());
+        ma("kategorie: text do nastavení", "a.cz/rss\n\nVěda\nb.cz/rss\nd.cz/rss\n\nPrázdná\n\nSport\nc.cz/rss", Weby.text(Weby.kategorie(weby)));
+        ma("kategorie: bez webů", "", Weby.text(Weby.kategorie(" \n")));
+        ma("kategorie: adresy", "[a.cz/rss, b.cz/rss, d.cz/rss, c.cz/rss]", Weby.adresy(weby).toString());
+        ma("kategorie: nabídka bez prázdných", "{WEBY:a.cz/rss=Áčko, WEBY#Věda=Věda, WEBY:b.cz/rss=b.cz/rss, WEBY:d.cz/rss=d.cz/rss, WEBY#Sport=Sport, WEBY:c.cz/rss=c.cz/rss}",
+            Weby.nabidka(weby, Map.of("a.cz/rss", "Áčko")).toString());
+        ma("kategorie: stejný název v různých kategoriích bez adresy", "[Áčko, Věda, Áčko]",
+            Weby.nabidka("a.cz/rss\nVěda\nb.cz/rss", Map.of("a.cz/rss", "Áčko", "b.cz/rss", "Áčko")).values().toString());
+        ma("kategorie: kódy webů", "[WEBY:b.cz/rss, WEBY:d.cz/rss] []", Weby.kodyKategorie(weby, "WEBY#Věda") + " " + Weby.kodyKategorie(weby, "WEBY#Není"));
+        ma("kategorie: patří do záložky Moje weby", true, Weby.jeWeb("WEBY#Věda") && !Weby.jeWeb("TECHNOLOGY"));
+        ma("kategorie: název nemá tečku", "true false false false", Weby.jeKategorie("IT / mobily") + " " + Weby.jeKategorie("root.cz")
+            + " " + Weby.jeKategorie("https://x") + " " + Weby.jeKategorie(" "));
+
+        List<String> vychozi = Weby.adresy(Weby.VYCHOZI);
+        ma("výchozí weby: tvar adres", vychozi, vychozi.stream().map(Weby::adresa).toList());
+        ma("výchozí weby: počty", "[0, 5, 10]", Weby.kategorie(Weby.VYCHOZI).values().stream().map(List::size).toList().toString());
+        ma("zařazení: nová instalace", Weby.VYCHOZI, Weby.zarad("", true));
+        ma("zařazení: verze 6", "https://muj.cz/rss\n\n" + Weby.VYCHOZI, Weby.zarad(String.join("\n", vychozi) + "\nhttps://muj.cz/rss", false));
+        ma("zařazení: smazané se nevrátí", "Technologie\nhttps://mobilenet.cz/rss", Weby.zarad("https://mobilenet.cz/rss", false));
+        ma("zařazení: podruhé už nic nemění", Weby.VYCHOZI, Weby.zarad(Weby.VYCHOZI, false));
+    }
+
+    private static String spocti(List<Zpravy.Clanek> vse) {
+        List<Zpravy.Clanek> mimo = Zpravy.oddelWeby(vse), l = Zpravy.vyber(vse, mimo);
+        return l.stream().filter(Zpravy.Clanek::jenZWebu).count() + " " + l.stream().filter(c -> !c.jenZWebu()).count();
     }
 
     private static void zajem() {
@@ -152,10 +212,43 @@ public final class ZpravyTest {
         ma("RSS webu: popis bez značek", "Text tučně", l.get(0).nahled.perex);
         ma("RSS webu: čas", "1798020000000 1798020000000 true", l.get(0).cas + " " + l.get(1).cas + " " + (l.get(2).cas > 0));
         ma("RSS webu: odkaz a ID", "https://p.cz/1?id=5 true", l.get(0).odkaz() + " " + l.get(0).id.matches("rss[0-9a-f]{32}"));
-        ma("záloha: téma i skloňované", 2, Weby.kTematu(l, "Brno").size());
-        ma("záloha: všechna slova tématu", 0, Weby.kTematu(l, "Brno fotbal").size());
+        ma("záloha: téma v titulku, kdekoli, přesně", "1 2 0", Tema.zRss(l, "Brno").size() + " " + Tema.zRss(l, "Brno (3)").size() + " " + Tema.zRss(l, "Brno (1)").size());
+        ma("záloha: všechna slova tématu", 0, Tema.zRss(l, "Brno fotbal").size());
         ma("adresa webu", "https://root.cz/rss http://x.cz null null", Weby.adresa(" root.cz/rss") + " " + Weby.adresa("http://x.cz")
             + " " + Weby.adresa("jen text") + " " + Weby.adresa("nic"));
+    }
+
+    /** Které titulky (oddělené svislou čarou) patří k tématu. */
+    private static String kTematu(String tema, String titulky) {
+        List<Zpravy.Clanek> l = new ArrayList<>();
+        for (String t : titulky.split("\\|")) {
+            Zpravy.Clanek c = new Zpravy.Clanek();
+            c.titulek = t;
+            l.add(c);
+        }
+        return String.join("|", Tema.zGooglu(l, tema).stream().map(c -> c.titulek).toList());
+    }
+
+    private static void temata() {
+        String mesto = "Nemocnice Písek posiluje|Rada v Písku hodnotila rok|Písek slaví|Setkání v písecké knihovně";
+        ma("téma: město, ne písek, píše ani článek bez něj", mesto, kTematu("Písek", mesto
+            + "|Horký písek a slepice|iPhone Duo má citlivé místo|Babiš píše von der Leyenové|Píseň Hey Jude|Dům z pískovce|Nejhezčí pískoviště"));
+        ma("téma: obecné slovo i s velkým písmenem z klávesnice", "Český fotbal slaví|Fotbalisté Sparty|Liga ve fotbale",
+            kTematu("Fotbal", "Český fotbal slaví|Fotbalisté Sparty|Liga ve fotbale|Hokej"));
+        ma("téma: pády a přídavná jména", "V Praze sněží|Pražský hrad|Praha 5", kTematu("Praha", "V Praze sněží|Pražský hrad|Praha 5|Prázdniny začínají"));
+        ma("téma: pohyblivé e", "Plzni chybí byty|Plzeňský kraj|Z Plzně", kTematu("Plzeň", "Plzni chybí byty|Plzeňský kraj|Z Plzně|Plno na horách"));
+        ma("téma: krátké slovo není začátek jiného", "Nové auto|Dvě auta", kTematu("Auto", "Nové auto|Dvě auta|Autor knihy"));
+        ma("téma: z více slov rozhoduje poslední", "Babiš jedná", kTematu("Andrej Babiš", "Babiš jedná|Andrej Kiska"));
+        ma("téma: s operátory platí výběr Googlu", "Cokoli", kTematu("Brno OR Praha", "Cokoli"));
+        ma("téma: úrovně", "2 1 3 4 0 2 / Písek / Zákon (2026)", Tema.uroven("Písek") + " " + Tema.uroven("Písek (1)") + " " + Tema.uroven("Písek(3)")
+            + " " + Tema.uroven("Písek (4) ") + " " + Tema.uroven("Písek (5)") + " " + Tema.uroven("Zákon (2026)") + " / " + Tema.nazev("Písek (3)") + " / " + Tema.nazev("Zákon (2026)"));
+        ma("téma: přesně", "Nemocnice Písek posiluje", kTematu("písek (1)", "Nemocnice Písek posiluje|Rada v Písku|Písecká knihovna|Pláž"));
+        ma("téma: přesně, víc slov za sebou", "Nová Škoda Auto roste", kTematu("Škoda Auto (1)", "Nová Škoda Auto roste|Auto Škoda|Ve Škodě Auto"));
+        ma("téma: kdekoli a volně platí výběr Googlu", "Cokoli Cokoli", kTematu("Písek (3)", "Cokoli") + " " + kTematu("Písek (4)", "Cokoli"));
+        ma("téma: dotazy podle úrovně", "\"Umělá inteligence\" / \"Umělá\" \"inteligence\" / Umělá inteligence",
+            Tema.dotaz("Umělá inteligence (1)") + " / " + Tema.dotaz("Umělá inteligence (3)") + " / " + Tema.dotaz("Umělá inteligence (4)"));
+        ma("téma: dotazy", "\"Umělá\" \"inteligence\" / Brno OR Praha / intitle:Brno / !",
+            Tema.dotaz("Umělá inteligence") + " / " + Tema.dotaz("Brno OR Praha") + " / " + Tema.dotaz("intitle:Brno") + " / " + Tema.dotaz("!"));
     }
 
     private static void adresa() {

@@ -35,7 +35,7 @@ final class Upozorneni {
                     for (Uloziste.Karta k : karty) {
                         if (!k.zalozky.contains(Zpravy.TEMA + tema)) continue;
                         String klic = Zpravy.zjednodus(k.titulek); // ID se liší podle toho, jestli zpráva přišla z Googlu nebo ze zálohy
-                        if (!videne.has(klic) && stare != null && !k.prectena && ted - k.cas < CERSTVE_MS) novinky.add(k);
+                        if (!videne.has(klic) && stare != null && !k.seda() && ted - k.cas < CERSTVE_MS) novinky.add(k);
                         videne.put(klic, ted);
                     }
                     nove.put(tema, Uloziste.bezStarych(videne, ted));
@@ -56,7 +56,7 @@ final class Upozorneni {
         PendingIntent otevrit = PendingIntent.getActivity(ctx, tema.hashCode(), CelaObrazovkaActivity.zamer(ctx, Zpravy.TEMA + tema),
             PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         m.notify(tema, 1, new Notification.Builder(ctx, KANAL).setSmallIcon(R.drawable.ic_oznameni)
-            .setContentTitle(novinky.size() == 1 ? tema : tema + " (" + novinky.size() + ")").setContentText(novinky.get(0).titulek)
+            .setContentTitle(novinky.size() == 1 ? Tema.nazev(tema) : Tema.nazev(tema) + " (" + novinky.size() + ")").setContentText(novinky.get(0).titulek)
             .setStyle(novinky.size() == 1 ? new Notification.BigTextStyle().bigText(novinky.get(0).titulek) : vsechny)
             .setContentIntent(otevrit).setAutoCancel(true).build());
     }

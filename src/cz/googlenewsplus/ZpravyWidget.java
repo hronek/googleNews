@@ -111,11 +111,11 @@ public final class ZpravyWidget extends AppWidgetProvider {
             // karty se při posouvání používají znovu, proto se vše nastavuje pokaždé
             v.setViewVisibility(R.id.obrazek, k.obrazek.isEmpty() ? View.GONE : View.VISIBLE);
             if (!k.obrazek.isEmpty()) v.setImageViewUri(R.id.obrazek, Uloziste.uriObrazku(k.obrazek));
-            v.setInt(R.id.obrazek, "setImageAlpha", k.prectena ? PRECTENA_ALFA : 255);
+            v.setInt(R.id.obrazek, "setImageAlpha", k.seda() ? PRECTENA_ALFA : 255);
             v.setTextViewText(R.id.titulek, k.titulek);
             // barvy z prostředků, aby platily i po přepnutí tmavého režimu
-            v.setColor(R.id.titulek, "setTextColor", k.prectena ? R.color.text_precteny : R.color.text);
-            v.setColor(R.id.perex, "setTextColor", k.prectena ? R.color.text_precteny : R.color.text_vedlejsi);
+            v.setColor(R.id.titulek, "setTextColor", k.seda() ? R.color.text_precteny : R.color.text);
+            v.setColor(R.id.perex, "setTextColor", k.seda() ? R.color.text_precteny : R.color.text_vedlejsi);
             v.setViewVisibility(R.id.perex, k.perex.isEmpty() ? View.GONE : View.VISIBLE);
             v.setTextViewText(R.id.perex, k.perex);
             v.setTextViewText(R.id.zdroj, zdroj(k));

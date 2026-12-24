@@ -23,7 +23,7 @@
                 android:orientation="vertical" />
 
             <TextView style="@style/Nadpis" android:text="Moje témata" />
-            <TextView style="@style/Popis" android:text="Jedno na řádek. Hledají se v Google Zprávách za poslední tři dny." />
+            <TextView style="@style/Popis" android:text="Jedno na řádek, zprávy z Googlu za poslední tři dny. Jak široce hledat, napiš číslem do závorky, třeba Písek (3):\n(1) v titulku přesně takhle, bez skloňování\n(2) v titulku i skloňované, stejné jako bez závorky\n(3) kdekoli v článku\n(4) volně, i podobná slova a příbuzné zprávy" />
 
             <EditText
                 android:id="@+id/temata"
@@ -44,17 +44,25 @@
                 android:textSize="16sp" />
 
             <TextView style="@style/Nadpis" android:text="Moje weby" />
-            <TextView style="@style/Popis" android:text="Adresy RSS, jedna na řádek. Ukazují se články za poslední tři dny." />
+            <TextView style="@style/Popis" android:text="Adresy RSS, jedna na řádek. Řádek bez tečky je název kategorie pro adresy pod ním. Ukazují se články za poslední tři dny." />
 
             <EditText
                 android:id="@+id/weby"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="top"
-                android:hint="www.root.cz/rss/clanky"
+                android:hint="Technologie\nwww.root.cz/rss/clanky"
                 android:importantForAutofill="no"
                 android:inputType="textMultiLine|textUri"
                 android:minLines="2" />
+
+            <CheckBox
+                android:id="@+id/webyVeVyberu"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="@dimen/radek"
+                android:text="Ukazovat i ve widgetu a v záložce Vše"
+                android:textSize="16sp" />
 
             <TextView style="@style/Nadpis" android:text="Skryté zdroje" />
             <TextView style="@style/Popis" android:text="Zdroj skryješ i nabídkou ⋮ na kartě. Tady ho můžeš kdykoli vrátit, změna platí hned." />
@@ -100,7 +108,7 @@
                 android:inputType="textMultiLine|textNoSuggestions"
                 android:minLines="2" />
 
-            <TextView style="@style/Nadpis" android:text="Řazení" />
+            <TextView style="@style/Nadpis" android:text="Přečtené zprávy a řazení" />
 
             <CheckBox
                 android:id="@+id/razeni"
@@ -111,6 +119,14 @@
                 android:textSize="16sp" />
 
             <TextView android:id="@+id/historie" style="@style/Popis" />
+
+            <CheckBox
+                android:id="@+id/iProlistovane"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="@dimen/radek"
+                android:text="Zešednou i zprávy, které jen prolistuji"
+                android:textSize="16sp" />
 
             <Button
                 android:id="@+id/vymazat"

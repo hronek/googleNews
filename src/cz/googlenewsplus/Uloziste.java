@@ -16,6 +16,7 @@ import java.nio.file.StandardCopyOption;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -47,8 +48,14 @@ final class Uloziste {
         List<String> zalozky = new ArrayList<>();
         /** Patří do widgetu a záložky Vše. */
         boolean vyber = true;
-        /** Uživatel už článek otevřel. Neukládá se, doplňuje se při čtení. */
+        /** Uživatel už článek otevřel nebo slyšel. Neukládá se, doplňuje se při čtení. */
         boolean prectena;
+        /** Uživatel ji jen prolistoval. Ukazuje se jako přečtená, ale čtení nahlas ji nepřeskočí. Neukládá se. */
+        boolean prolistovana;
+
+        boolean seda() {
+            return prectena || prolistovana;
+        }
     }
 
     /** Uložený výsledek zjišťování náhledu. */
@@ -73,6 +80,16 @@ final class Uloziste {
     Uloziste(Context ctx) {
         this.ctx = ctx.getApplicationContext();
         p = this.ctx.getSharedPreferences("nastaveni", Context.MODE_PRIVATE);
+        if (!p.contains("webyZarazeny")) zaradWeby();
+    }
+
+    /**
+     * Jen jednou, po instalaci nebo po aktualizaci ze starší verze: přidá výchozí weby a zařadí je do kategorií. Verze 6 už
+     * je přidala bez kategorií, po ní se jen zařadí. Co uživatel smaže nebo přesune, se nevrátí.
+     */
+    private void zaradWeby() {
+        p.edit().putString("weby", Weby.zarad(weby(), !p.contains("webyDoplneny")))
+            .putBoolean("webyDoplneny", true).putBoolean("webyZarazeny", true).apply();
     }
 
     // ---------------------------------------------------------------- nastavení
@@ -100,9 +117,36 @@ final class Uloziste {
         p.edit().putString("skryte", String.join("\n", l)).apply();
     }
 
-    /** Adresy RSS, které si uživatel přidal. */
+    /** Adresy RSS, které si uživatel přidal, s názvy kategorií, viz {@link Weby#kategorie}. */
     String weby() {
         return p.getString("weby", "");
+    }
+
+    /** Ukazovat články z webů uživatele i ve widgetu a v záložce Vše. */
+    boolean webyVeVyberu() {
+        return p.getBoolean("webyVeVyberu", false);
+    }
+
+    /** Kódy a názvy kategorií a webů, viz {@link Weby#nabidka}. */
+    Map<String, String> nabidkaWebu() {
+        JSONObject o = objekt("weby.json");
+        Map<String, String> zname = new HashMap<>();
+        for (Iterator<String> i = o.keys(); i.hasNext(); ) {
+            String adresa = i.next();
+            zname.put(adresa, o.optString(adresa));
+        }
+        return Weby.nabidka(weby(), zname);
+    }
+
+    /** Zapamatuje si názvy z právě stažených RSS. Weby, které se teď nenačetly, si nechají dřívější. */
+    void ulozNazvyWebu(Map<String, String> nazvy) throws IOException {
+        JSONObject o = objekt("weby.json");
+        try {
+            for (Map.Entry<String, String> e : nazvy.entrySet()) o.put(e.getKey(), e.getValue());
+        } catch (JSONException e) {
+            throw new IOException(e);
+        }
+        zapis("weby.json", o.toString());
     }
 
     /** Slova, která nesmí být v titulku. */
@@ -119,6 +163,11 @@ final class Uloziste {
         return p.getBoolean("razeni", true);
     }
 
+    /** Zprávy, které uživatel prolistuje na celé obrazovce, ukazovat jako přečtené. */
+    boolean iProlistovane() {
+        return p.getBoolean("iProlistovane", true);
+    }
+
     /** Upozorňovat na nové zprávy k tématům. */
     boolean upozorneni() {
         return p.getBoolean("upozorneni", false);
@@ -133,8 +182,8 @@ final class Uloziste {
     JSONObject nastaveni() throws JSONException {
         return new JSONObject().put("rubriky", new JSONArray(rubriky())).put("temata", temata())
             .put("skryte", String.join("\n", skryteZdroje())).put("slova", slova()).put("weby", weby())
-            .put("mobilniData", iMobilniData()).put("intervalMinut", intervalMinut())
-            .put("razeni", razeni()).put("upozorneni", upozorneni());
+            .put("webyVeVyberu", webyVeVyberu()).put("mobilniData", iMobilniData()).put("intervalMinut", intervalMinut())
+            .put("razeni", razeni()).put("iProlistovane", iProlistovane()).put("upozorneni", upozorneni());
     }
 
     /** Uloží nastavení ve tvaru z {@link #nastaveni()}, co v něm chybí, zůstane. Když je něco špatně, nezmění se nic. */
@@ -151,8 +200,8 @@ final class Uloziste {
         if (Arrays.stream(INTERVALY).noneMatch(i -> i == interval)) throw new JSONException("interval " + interval);
         p.edit().putStringSet("rubriky", rubriky).putString("temata", n.getString("temata"))
             .putString("skryte", n.getString("skryte")).putString("slova", n.getString("slova")).putString("weby", n.getString("weby"))
-            .putBoolean("mobilniData", n.getBoolean("mobilniData")).putInt("intervalMinut", interval)
-            .putBoolean("razeni", n.getBoolean("razeni")).putBoolean("upozorneni", n.getBoolean("upozorneni")).apply();
+            .putBoolean("webyVeVyberu", n.getBoolean("webyVeVyberu")).putBoolean("mobilniData", n.getBoolean("mobilniData")).putInt("intervalMinut", interval)
+            .putBoolean("razeni", n.getBoolean("razeni")).putBoolean("iProlistovane", n.getBoolean("iProlistovane")).putBoolean("upozorneni", n.getBoolean("upozorneni")).apply();
     }
 
     static List<String> radky(String s) {
@@ -215,14 +264,15 @@ final class Uloziste {
     List<Karta> karty() {
         List<Karta> l = new ArrayList<>();
         List<String> zdroje = skryteZdroje(), slova = radky(slova());
-        JSONObject prectene = prectene();
+        JSONObject prectene = prectene(), prolistovane = iProlistovane() ? objekt("prolistovane.json") : new JSONObject();
         try {
             JSONArray a = new JSONArray(cti("karty.json", "[]"));
             for (int i = 0; i < a.length(); i++) {
                 Karta k = karta(a.getJSONObject(i));
                 if (Zpravy.jeSkryty(k.zdroj, zdroje) || Zpravy.maSlovo(k.titulek, slova)) continue;
                 k.jinde.removeIf(j -> Zpravy.jeSkryty(j.zdroj, zdroje));
-                k.prectena = prectene.has(k.id);
+                k.prectena = jePrectena(prectene, k);
+                k.prolistovana = prolistovane.has(klic(k));
                 l.add(k);
             }
         } catch (JSONException e) {
@@ -238,12 +288,26 @@ final class Uloziste {
         return l;
     }
 
-    /** Karty jedné záložky, viz kódy {@link #VSE}, {@link #ULOZENE}, rubriky, témata a {@link Weby#KOD}. */
+    /**
+     * Karty jedné záložky, viz kódy {@link #VSE}, {@link #ULOZENE}, rubriky, témata, {@link Weby#KOD}, {@link Weby#KATEGORIE}
+     * a {@link Weby#kod}.
+     * Jeden web je od nejnovějších článků, ostatní v pořadí z obnovy.
+     */
     List<Karta> zalozka(String kod) {
         if (kod.equals(VSE)) return vyber();
         if (kod.equals(ULOZENE)) return ulozene();
         List<Karta> l = karty();
+        if (kod.equals(Weby.KOD)) {
+            l.removeIf(k -> k.zalozky.stream().noneMatch(Weby::jeWeb));
+            return l;
+        }
+        if (kod.startsWith(Weby.KATEGORIE)) {
+            List<String> kody = Weby.kodyKategorie(weby(), kod);
+            l.removeIf(k -> Collections.disjoint(k.zalozky, kody));
+            return l;
+        }
         l.removeIf(k -> !k.zalozky.contains(kod));
+        if (Weby.jeWeb(kod)) l.sort((a, b) -> Long.compare(b.cas, a.cas));
         return l;
     }
 
@@ -264,7 +328,7 @@ final class Uloziste {
         } catch (JSONException e) {
             l.clear();
         }
-        for (Karta k : l) k.prectena = prectene.has(k.id);
+        for (Karta k : l) k.prectena = jePrectena(prectene, k); // prolistované ne, uložené si chce teprve přečíst
         return l;
     }
 
@@ -368,7 +432,28 @@ final class Uloziste {
             .put("zalozky", new JSONArray(k.zalozky)).put("vyber", k.vyber);
     }
 
-    /** ID přečtených článků a čas otevření. */
+    /** Stejná zpráva má v jiné záložce nebo po další obnově jiné ID, když přijde z Googlu i z RSS. Pozná se podle titulku. */
+    private static String klic(Karta k) {
+        return Zpravy.otisk(Zpravy.zjednodus(k.titulek));
+    }
+
+    private static boolean jePrectena(JSONObject prectene, Karta k) {
+        return prectene.has(k.id) || prectene.has(klic(k));
+    }
+
+    /** Uloží zprávy, které uživatel prolistoval. */
+    void oznacProlistovane(List<Karta> karty) {
+        long ted = System.currentTimeMillis();
+        try {
+            JSONObject o = bezStarych(objekt("prolistovane.json"), ted);
+            for (Karta k : karty) o.put(klic(k), ted);
+            zapis("prolistovane.json", o.toString());
+        } catch (JSONException | IOException e) {
+            Log.w("ZpravyPlus", "Prolistované zprávy nejdou uložit", e); // karty jen nezešednou
+        }
+    }
+
+    /** ID a klíče přečtených článků a čas otevření. */
     private JSONObject prectene() {
         return objekt("prectene.json");
     }
@@ -378,8 +463,9 @@ final class Uloziste {
         JSONObject prectene = prectene();
         long ted = System.currentTimeMillis();
         try {
-            Karta k = otevrel && razeni() ? karta(id) : null; // i když už ho slyšel nahlas, otevření je zájem
-            if (k != null) {
+            Karta k = karta(id);
+            if (k != null) prectene.put(klic(k), ted);
+            if (k != null && otevrel && razeni()) { // i když už ho slyšel nahlas, otevření je zájem
                 Zajem z = zajem();
                 z.otevrel(k.titulek, k.zdroj, ted);
                 ulozZajem(z);
@@ -430,6 +516,7 @@ final class Uloziste {
     /** Zapomene přečtené články i to, co se z nich odvodilo pro řazení. */
     void vymazHistorii() {
         new File(ctx.getFilesDir(), "prectene.json").delete();
+        new File(ctx.getFilesDir(), "prolistovane.json").delete();
         new File(ctx.getFilesDir(), "zajem.json").delete();
     }
 

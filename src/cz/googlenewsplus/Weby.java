@@ -4,9 +4,12 @@ import java.io.IOException;
 import java.net.URL;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.w3c.dom.Element;
@@ -18,8 +21,32 @@ import org.w3c.dom.NodeList;
  * Bez tříd Androidu, aby šlo testovat na PC.
  */
 final class Weby {
-    /** Kód záložky s weby uživatele. */
+    /** Kód záložky se všemi weby uživatele. Kód jednoho webu má za ním ještě adresu, viz {@link #kod}. */
     static final String KOD = "WEBY";
+
+    /** Začátek kódu záložky s jednou kategorií webů, za ním je její název. */
+    static final String KATEGORIE = KOD + "#";
+
+    /** Weby, které aplikace jednou sama přidá do nastavení, ve tvaru pro {@link #kategorie}. Ověřeno 24. 12. 2026. */
+    static final String VYCHOZI = """
+        Zpravodajství
+        https://www.seznamzpravy.cz/rss
+        https://ct24.ceskatelevize.cz/rss/hlavni-zpravy
+        https://www.novinky.cz/rss
+        https://servis.idnes.cz/rss.aspx?c=zpravodaj
+        https://denikn.cz/feed/
+
+        Technologie
+        https://www.svetandroida.cz/feed/
+        https://smartmania.cz/feed/
+        https://www.root.cz/rss/zpravicky/
+        https://www.lupa.cz/rss/clanky/
+        https://servis.idnes.cz/rss.aspx?c=technet
+        https://tech.hn.cz/?m=rss
+        https://www.cnews.cz/rss/clanky/
+        https://mobilenet.cz/rss
+        https://www.letemsvetemapplem.eu/feed/
+        https://www.zive.cz/rss/sc-47/""";
 
     /** Záloha za Google: rubrika, zdroj a jeho RSS. Ověřeno 23. 12. 2026. */
     private static final String[][] ZALOHA = {
@@ -51,6 +78,94 @@ final class Weby {
     private Weby() {
     }
 
+    static String kod(String adresa) {
+        return KOD + ":" + adresa;
+    }
+
+    /** Patří kód záložce Moje weby, ať už celé, kategorii, nebo jednomu webu? */
+    static boolean jeWeb(String kodZalozky) {
+        return kodZalozky.equals(KOD) || kodZalozky.startsWith(KOD + ":") || kodZalozky.startsWith(KATEGORIE);
+    }
+
+    /** Je řádek z nastavení název kategorie? Adresa má vždycky tečku. */
+    static boolean jeKategorie(String radek) {
+        return !radek.isBlank() && !radek.contains(".") && !radek.contains("://");
+    }
+
+    /**
+     * Adresy podle kategorií, obojí v pořadí z nastavení. Název kategorie je na řádku nad svými adresami, adresy před první
+     * kategorií mají místo názvu prázdný text. Opakovaná adresa platí jen poprvé.
+     */
+    static Map<String, List<String>> kategorie(String weby) {
+        Map<String, List<String>> vysledek = new LinkedHashMap<>();
+        vysledek.put("", new ArrayList<>());
+        Set<String> videno = new HashSet<>();
+        String kategorie = "";
+        for (String radek : weby.split("\n")) {
+            String r = radek.trim();
+            if (jeKategorie(r)) {
+                kategorie = r;
+                vysledek.putIfAbsent(r, new ArrayList<>());
+            } else if (!r.isEmpty() && videno.add(r)) vysledek.get(kategorie).add(r);
+        }
+        return vysledek;
+    }
+
+    /** Opak {@link #kategorie}: text do nastavení, kategorie oddělené prázdným řádkem. */
+    static String text(Map<String, List<String>> kategorie) {
+        List<String> casti = new ArrayList<>();
+        for (Map.Entry<String, List<String>> k : kategorie.entrySet()) {
+            casti.add((k.getKey() + "\n" + String.join("\n", k.getValue())).trim());
+        }
+        casti.remove(""); // žádný web bez kategorie
+        return String.join("\n\n", casti);
+    }
+
+    /** Všechny adresy z nastavení bez kategorií. */
+    static List<String> adresy(String weby) {
+        List<String> l = new ArrayList<>();
+        kategorie(weby).values().forEach(l::addAll);
+        return l;
+    }
+
+    /** Přesune nezařazené weby, které jsou ve {@link #VYCHOZI}, do jejich kategorií. @param pridat přidat i ty, které chybí */
+    static String zarad(String weby, boolean pridat) {
+        Map<String, List<String>> vysledek = kategorie(weby);
+        for (Map.Entry<String, List<String>> k : kategorie(VYCHOZI).entrySet()) {
+            for (String a : k.getValue()) {
+                if (vysledek.get("").remove(a) || pridat) vysledek.computeIfAbsent(k.getKey(), x -> new ArrayList<>()).add(a);
+            }
+        }
+        return text(vysledek);
+    }
+
+    /** Kódy a názvy do výběru v záložce Moje weby: nezařazené weby, pak každá kategorie a za ní její weby. */
+    static Map<String, String> nabidka(String weby, Map<String, String> znameNazvy) {
+        Map<String, String> vysledek = new LinkedHashMap<>();
+        for (Map.Entry<String, List<String>> k : kategorie(weby).entrySet()) {
+            if (!k.getKey().isEmpty() && !k.getValue().isEmpty()) vysledek.put(KATEGORIE + k.getKey(), k.getKey());
+            vysledek.putAll(nazvy(k.getValue(), znameNazvy)); // stejné názvy v různých kategoriích rozliší kategorie
+        }
+        return vysledek;
+    }
+
+    /** Kódy webů v kategorii podle kódu její záložky. */
+    static List<String> kodyKategorie(String weby, String kodZalozky) {
+        return kategorie(weby).getOrDefault(kodZalozky.substring(KATEGORIE.length()), List.of()).stream().map(Weby::kod).toList();
+    }
+
+    /** Kódy a názvy webů ve stejném pořadí. Bez známého názvu poslouží doména, dva stejné názvy rozliší adresa. */
+    static Map<String, String> nazvy(List<String> adresy, Map<String, String> zname) {
+        List<String> nazvy = new ArrayList<>();
+        for (String a : adresy) nazvy.add(zname.getOrDefault(a, domena(a)));
+        Map<String, String> vysledek = new LinkedHashMap<>();
+        for (int i = 0; i < nazvy.size(); i++) {
+            String n = nazvy.get(i), a = adresy.get(i);
+            vysledek.put(kod(a), Collections.frequency(nazvy, n) == 1 ? n : n + ", " + a.replaceFirst("(?i)^https?://(www\\.)?", ""));
+        }
+        return vysledek;
+    }
+
     /** Vybrané rubriky a témata bez Googlu. Weby, které neodpoví, se vynechají. */
     static List<Zpravy.Seznam> zaloha(Collection<String> rubriky, List<String> temata) {
         List<Zpravy.Seznam> seznamy = new ArrayList<>();
@@ -68,21 +183,8 @@ final class Weby {
             vse.addAll(clanky);
             if (rubriky.contains(z[0])) seznamy.add(new Zpravy.Seznam(z[0], clanky));
         }
-        for (String t : temata) seznamy.add(new Zpravy.Seznam(Zpravy.TEMA + t, kTematu(vse, t)));
+        for (String t : temata) seznamy.add(new Zpravy.Seznam(Zpravy.TEMA + t, Tema.zRss(vse, t)));
         return seznamy;
-    }
-
-    /** Články, které mají v titulku nebo popisu všechna slova tématu, i skloňovaná: poslední písmeno se nepočítá. */
-    static List<Zpravy.Clanek> kTematu(List<Zpravy.Clanek> clanky, String tema) {
-        List<Zpravy.Clanek> vysledek = new ArrayList<>();
-        String[] slova = Zpravy.zjednodus(tema).split(" ");
-        for (Zpravy.Clanek c : clanky) {
-            String text = " " + Zpravy.zjednodus(c.titulek + " " + c.nahled.perex) + " ";
-            boolean vsechna = true;
-            for (String s : slova) vsechna &= text.contains(" " + (s.length() < 4 ? s + " " : s.substring(0, s.length() - 1)));
-            if (vsechna) vysledek.add(c);
-        }
-        return vysledek;
     }
 
     /** @param zdroj název vydavatele, null = podle názvu v RSS */

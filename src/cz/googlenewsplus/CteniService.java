@@ -25,15 +25,16 @@ import android.util.Log;
 import android.widget.Toast;
 import java.io.File;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
 /**
- * Čte nepřečtené zprávy nahlas, i se zhasnutým displejem. Hlas z telefonu se převádí do souboru a přehrává ho sama tato
+ * Čte nahlas nepřečtené zprávy ze záložky, nebo jednu vybranou, i se zhasnutým displejem. Hlas z telefonu se převádí do souboru a přehrává ho sama tato
  * služba: Android 17 zvuk z pozadí umlčí každé aplikaci bez služby v popředí, a hlasy běží v jiné aplikaci.
  */
 public final class CteniService extends Service {
-    private static final String TAG = "ZpravyPlus", KANAL = "cteni", ZALOZKA = "zalozka";
+    private static final String TAG = "ZpravyPlus", KANAL = "cteni", ZALOZKA = "zalozka", ID = "id";
     private static final String DALSI = "cz.googlenewsplus.DALSI", ZASTAVIT = "cz.googlenewsplus.ZASTAVIT";
     private static final AudioAttributes ZVUK = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build();
@@ -67,6 +68,12 @@ public final class CteniService extends Service {
         ctx.startForegroundService(new Intent(ctx, CteniService.class).putExtra(ZALOZKA, zalozka));
     }
 
+    /** Přečte jednu zprávu, i už přečtenou. Co se právě čte, skončí. */
+    static void spustJednu(Context ctx, String id) {
+        if (bezi) zastav(ctx);
+        ctx.startForegroundService(new Intent(ctx, CteniService.class).putExtra(ID, id));
+    }
+
     static void zastav(Context ctx) {
         ctx.stopService(new Intent(ctx, CteniService.class));
     }
@@ -75,19 +82,23 @@ public final class CteniService extends Service {
     public int onStartCommand(Intent i, int priznaky, int id) {
         if (ZASTAVIT.equals(i.getAction())) stopSelf();
         else if (DALSI.equals(i.getAction())) dalsi();
-        else if (karty == null) zacni(i.getStringExtra(ZALOZKA));
+        else if (karty == null) zacni(i.getStringExtra(ZALOZKA), i.getStringExtra(ID));
         return START_NOT_STICKY;
     }
 
-    private void zacni(String zalozka) {
+    /** @param id jen tahle zpráva, null = nepřečtené ze záložky */
+    private void zacni(String zalozka, String id) {
         u = new Uloziste(this);
-        karty = u.zalozka(zalozka);
-        karty.removeIf(k -> k.prectena);
+        karty = new ArrayList<>();
+        if (id == null) {
+            karty = u.zalozka(zalozka);
+            karty.removeIf(k -> k.prectena);
+        } else if (u.karta(id) != null) karty.add(u.karta(id));
         getSystemService(NotificationManager.class)
             .createNotificationChannel(new NotificationChannel(KANAL, "Čtení nahlas", NotificationManager.IMPORTANCE_LOW));
         startForeground(1, oznameni(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
         if (karty.isEmpty()) {
-            konec("Žádné nepřečtené zprávy tu nejsou");
+            konec(id == null ? "Žádné nepřečtené zprávy tu nejsou" : "Zpráva už v seznamu není");
             return;
         }
         nastavBezi(true);

@@ -53,6 +53,12 @@ public final class NabidkaActivity extends Activity {
             }
             ZpravyWidget.prekresli(this);
         });
+        popisy.add("Přečíst nahlas");
+        akce.add(() -> CteniService.spustJednu(this, k.id));
+        if (CteniService.bezi()) {
+            popisy.add("Zastavit čtení");
+            akce.add(() -> CteniService.zastav(this));
+        }
         popisy.add("Sdílet");
         akce.add(() -> sdilej(k));
         popisy.add("Skrýt zdroj " + k.zdroj);

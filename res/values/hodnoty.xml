@@ -13,6 +13,8 @@
     <color name="ikona_pozadi">#1F4E79</color>
     <bool name="svetly">true</bool>
     <dimen name="radek">48dp</dimen>
+    <dimen name="odsazeni">20dp</dimen>
+    <dimen name="sipka">18dp</dimen>
 
     <style name="Nastaveni" parent="@android:style/Theme.DeviceDefault.DayNight">
         <item name="android:windowActionBar">false</item>

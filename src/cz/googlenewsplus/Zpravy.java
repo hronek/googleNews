@@ -37,10 +37,11 @@ import org.w3c.dom.NodeList;
  */
 final class Zpravy {
 
-    /** Kód rubriky v RSS Google Zpráv a její název. HLAVNI je titulní výběr. */
+    /** Kód rubriky v RSS Google Zpráv, její název a krátký popisek pod ikonu. HLAVNI je titulní výběr. */
     static final String[][] RUBRIKY = {
-        {"HLAVNI", "Hlavní zprávy"}, {"NATION", "Česko"}, {"WORLD", "Svět"}, {"BUSINESS", "Ekonomika"},
-        {"TECHNOLOGY", "Technologie"}, {"SPORTS", "Sport"}, {"SCIENCE", "Věda"}, {"ENTERTAINMENT", "Kultura a zábava"},
+        {"HLAVNI", "Hlavní zprávy", "Hlavní"}, {"NATION", "Česko", "Česko"}, {"WORLD", "Svět", "Svět"},
+        {"BUSINESS", "Ekonomika", "Byznys"}, {"TECHNOLOGY", "Technologie", "Tech"}, {"SPORTS", "Sport", "Sport"},
+        {"SCIENCE", "Věda", "Věda"}, {"ENTERTAINMENT", "Kultura a zábava", "Kultura"},
     };
 
     /** Začátek kódu záložky s tématem uživatele, za ním je jeho text. */
@@ -48,6 +49,8 @@ final class Zpravy {
 
     /** Kolik zpráv má widget a záložka Vše, nejméně kolik ostatní záložky (když tolik zpráv je) a kolik všechny dohromady. */
     static final int MAX_CLANKU = 40, MAX_ZALOZKA = 20, MAX_CELKEM = 120;
+    /** Kolik článků jen z webů uživatele. Do {@link #MAX_CELKEM} se nepočítají, dotaz na Google nepotřebují. */
+    static final int MAX_WEBY = 300;
     private static final long NEJSTARSI_MS = 3 * 24 * 3600_000L;
     private static final int MAX_PEREX = 320;
 
@@ -83,6 +86,11 @@ final class Zpravy {
         boolean vyber;
         /** Náhled přímo z RSS vydavatele. Null u zpráv z Googlu, tam se teprve zjišťuje. */
         Nahled nahled;
+
+        /** Není v žádné rubrice ani tématu, jen na webech uživatele. */
+        boolean jenZWebu() {
+            return zalozky.stream().allMatch(Weby::jeWeb);
+        }
 
         String odkaz() {
             return nahled != null ? nahled.url : GOOGLE + "/rss/articles/" + id + "?oc=5";
@@ -131,7 +139,7 @@ final class Zpravy {
     }
 
     static String adresaTematu(String tema) throws IOException {
-        return GOOGLE + "/rss/search?q=" + URLEncoder.encode(tema + " when:3d", "UTF-8") + "&" + VYDANI;
+        return GOOGLE + "/rss/search?q=" + URLEncoder.encode(Tema.dotaz(tema) + " when:3d", "UTF-8") + "&" + VYDANI;
     }
 
     /** Stáhne seznam zpráv, po chybě to jednou zkusí znovu. */
@@ -200,18 +208,34 @@ final class Zpravy {
         return vysledek;
     }
 
-    /** Prvních {@link #MAX_CLANKU} zpráv je výběr, další se přidávají jen do záložek, které ještě nejsou plné. */
-    static List<Clanek> vyber(List<Clanek> clanky) {
-        List<Clanek> vysledek = new ArrayList<>();
+    /** Vyjme ze seznamu články jen z webů uživatele a vrátí je. Když v něm nic jiného není, nechá ho být. */
+    static List<Clanek> oddelWeby(List<Clanek> clanky) {
+        List<Clanek> weby = new ArrayList<>();
+        for (Clanek c : clanky) if (c.jenZWebu()) weby.add(c);
+        if (weby.size() == clanky.size()) return new ArrayList<>();
+        clanky.removeAll(weby);
+        return weby;
+    }
+
+    /**
+     * Prvních {@link #MAX_CLANKU} zpráv je výběr, další se přidávají jen do záložek, které ještě nejsou plné.
+     *
+     * @param mimoVyber články, které patří jen do záložek
+     */
+    static List<Clanek> vyber(List<Clanek> clanky, List<Clanek> mimoVyber) {
+        List<Clanek> vse = new ArrayList<>(clanky), vysledek = new ArrayList<>();
+        vse.addAll(mimoVyber);
         Map<String, Integer> pocty = new HashMap<>();
-        for (Clanek c : clanky) {
-            c.vyber = vysledek.size() < MAX_CLANKU;
+        int zWebu = 0;
+        for (int i = 0; i < vse.size(); i++) {
+            Clanek c = vse.get(i);
+            c.vyber = i < Math.min(MAX_CLANKU, clanky.size());
             boolean chybi = c.vyber;
             for (String z : c.zalozky) chybi |= pocty.getOrDefault(z, 0) < MAX_ZALOZKA;
-            if (!chybi) continue;
+            if (!chybi || (c.jenZWebu() ? zWebu >= MAX_WEBY : vysledek.size() - zWebu >= MAX_CELKEM)) continue;
             for (String z : c.zalozky) pocty.merge(z, 1, Integer::sum);
+            if (c.jenZWebu()) zWebu++;
             vysledek.add(c);
-            if (vysledek.size() == MAX_CELKEM) break;
         }
         return vysledek;
     }

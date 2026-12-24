@@ -9,14 +9,14 @@ $env:JAVA_HOME = 'C:\java\jdk-21.0.6+7'
 $java = "$env:JAVA_HOME\bin"
 $nastroje = "$sdk\build-tools\36.1.0"
 $android = "$sdk\platforms\android-36\android.jar"
-$verze = 5
+$verze = 9
 
 Set-Location $PSScriptRoot
 if (Test-Path build) { Remove-Item -Recurse -Force build }
 New-Item -ItemType Directory build\gen, build\tridy, build\test | Out-Null
 
 if ($Test -or $Zive) {
-    & "$java\javac.exe" -encoding UTF-8 --release 17 -d build\test src\cz\googlenewsplus\Zpravy.java src\cz\googlenewsplus\Weby.java src\cz\googlenewsplus\Zajem.java test\ZpravyTest.java
+    & "$java\javac.exe" -encoding UTF-8 --release 17 -d build\test src\cz\googlenewsplus\Zpravy.java src\cz\googlenewsplus\Weby.java src\cz\googlenewsplus\Zajem.java src\cz\googlenewsplus\Tema.java test\ZpravyTest.java
     # certifikáty z Windows, ověřování zůstává zapnuté
     & "$java\java.exe" '-Dstdout.encoding=UTF-8' '-Djavax.net.ssl.trustStoreType=Windows-ROOT' '-Djavax.net.ssl.trustStore=NUL' `
         -cp build\test cz.googlenewsplus.ZpravyTest $(if ($Zive) { 'zive' })

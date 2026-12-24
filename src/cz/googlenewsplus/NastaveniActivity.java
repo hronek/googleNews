@@ -43,7 +43,7 @@ public final class NastaveniActivity extends Activity {
     private final Map<String, CheckBox> rubriky = new LinkedHashMap<>();
     private Uloziste u;
     private EditText temata, weby, slova;
-    private CheckBox mobilniData, razeni, upozorneni;
+    private CheckBox webyVeVyberu, mobilniData, razeni, iProlistovane, upozorneni;
     private Spinner interval;
     /** Vrátil se skrytý zdroj, jeho zprávy je potřeba znovu stáhnout. */
     private boolean obnovit;
@@ -71,8 +71,10 @@ public final class NastaveniActivity extends Activity {
         temata = findViewById(R.id.temata);
         slova = findViewById(R.id.slova);
         weby = findViewById(R.id.weby);
+        webyVeVyberu = findViewById(R.id.webyVeVyberu);
         mobilniData = findViewById(R.id.mobilniData);
         razeni = findViewById(R.id.razeni);
+        iProlistovane = findViewById(R.id.iProlistovane);
         upozorneni = findViewById(R.id.upozorneni);
         upozorneni.setOnClickListener(v -> povolOznameni());
         findViewById(R.id.vymazat).setOnClickListener(v -> new AlertDialog.Builder(this).setTitle("Vymazat historii čtení?")
@@ -109,9 +111,11 @@ public final class NastaveniActivity extends Activity {
         for (Map.Entry<String, CheckBox> e : rubriky.entrySet()) e.getValue().setChecked(u.rubriky().contains(e.getKey()));
         temata.setText(u.temata());
         weby.setText(u.weby());
+        webyVeVyberu.setChecked(u.webyVeVyberu());
         slova.setText(u.slova());
         mobilniData.setChecked(u.iMobilniData());
         razeni.setChecked(u.razeni());
+        iProlistovane.setChecked(u.iProlistovane());
         upozorneni.setChecked(u.upozorneni());
         for (int i = 0; i < Uloziste.INTERVALY.length; i++) if (Uloziste.INTERVALY[i] == u.intervalMinut()) interval.setSelection(i);
     }
@@ -204,22 +208,31 @@ public final class NastaveniActivity extends Activity {
     private boolean uloz() {
         Set<String> vybrane = new HashSet<>();
         for (Map.Entry<String, CheckBox> e : rubriky.entrySet()) if (e.getValue().isChecked()) vybrane.add(e.getKey());
-        List<String> adresy = new ArrayList<>();
-        for (String r : Uloziste.radky(weby.getText().toString())) {
-            if (Weby.adresa(r) == null) {
-                Toast.makeText(this, "Tohle není adresa: " + r, Toast.LENGTH_LONG).show();
+        for (String t : Uloziste.radky(temata.getText().toString())) {
+            if (Tema.uroven(t) != 0) continue;
+            Toast.makeText(this, "Úroveň hledání je 1 až 4: " + t, Toast.LENGTH_LONG).show();
+            return false;
+        }
+        List<String> radky = new ArrayList<>(); // ne Uloziste.radky, stejně nazvané kategorie se spojí až níž
+        for (String r : weby.getText().toString().split("\n")) {
+            if (r.isBlank()) continue;
+            String radek = Weby.jeKategorie(r) ? r : Weby.adresa(r);
+            if (radek == null) {
+                Toast.makeText(this, "Tohle není adresa: " + r.trim(), Toast.LENGTH_LONG).show();
                 return false;
             }
-            adresy.add(Weby.adresa(r));
+            radky.add(radek);
         }
-        if (vybrane.isEmpty() && adresy.isEmpty() && temata.getText().toString().isBlank()) {
+        String noveWeby = Weby.text(Weby.kategorie(String.join("\n", radky)));
+        if (vybrane.isEmpty() && Weby.adresy(noveWeby).isEmpty() && temata.getText().toString().isBlank()) {
             Toast.makeText(this, "Vyber aspoň jednu rubriku, nebo zadej téma či web", Toast.LENGTH_LONG).show();
             return false;
         }
         try {
             u.ulozNastaveni(u.nastaveni().put("rubriky", new JSONArray(vybrane)).put("temata", temata.getText().toString())
-                .put("weby", String.join("\n", adresy)).put("slova", slova.getText().toString()).put("mobilniData", mobilniData.isChecked())
-                .put("razeni", razeni.isChecked()).put("upozorneni", upozorneni.isChecked())
+                .put("weby", noveWeby).put("webyVeVyberu", webyVeVyberu.isChecked())
+                .put("slova", slova.getText().toString()).put("mobilniData", mobilniData.isChecked())
+                .put("razeni", razeni.isChecked()).put("iProlistovane", iProlistovane.isChecked()).put("upozorneni", upozorneni.isChecked())
                 .put("intervalMinut", Uloziste.INTERVALY[interval.getSelectedItemPosition()]));
         } catch (JSONException e) {
             throw new IllegalStateException(e);

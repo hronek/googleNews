@@ -13,16 +13,25 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Insets;
 import android.graphics.Rect;
+import android.graphics.Typeface;
 import android.os.Bundle;
 import android.speech.tts.TextToSpeech;
+import android.text.SpannableString;
+import android.text.style.LeadingMarginSpan;
+import android.text.style.StyleSpan;
 import android.util.LruCache;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
+import android.widget.AbsListView;
+import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
 import android.widget.BaseAdapter;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
+import android.widget.Spinner;
 import android.widget.TextView;
 import java.io.File;
 import java.util.ArrayList;
@@ -35,6 +44,7 @@ import java.util.concurrent.Executors;
 /** Stejné zprávy jako ve widgetu, ale přes celý displej. Otevírá se ikonou aplikace a tlačítkem ve widgetu. */
 public final class CelaObrazovkaActivity extends Activity {
     private static final String ZALOZKA = "zalozka";
+    private static final int ZALOZEK = 9;
     /** Právě zobrazená obrazovka, aby se překreslila spolu s widgetem. */
     private static volatile CelaObrazovkaActivity zobrazena;
 
@@ -42,10 +52,21 @@ public final class CelaObrazovkaActivity extends Activity {
     private final ExecutorService nacitani = Executors.newFixedThreadPool(2);
     private final Karty karty = new Karty();
     private ListView seznam;
+    /** Pás se záložkami: posuvná část a v ní záložky, na krajích šipky, když pás pokračuje. */
+    private View pas;
+    private HorizontalScrollView posuv;
     private LinearLayout zalozky;
+    /** Výběr kategorie nebo webu v záložce Moje weby a kódy jeho položek. */
+    private Spinner weby;
+    private List<String> kodyWebu = new ArrayList<>();
     /** Kód otevřené záložky, viz {@link Uloziste#zalozka}. */
     private String zalozka = VSE;
     private ImageView cteni;
+    /** Zprávy, které při listování odjely nahoru z displeje a ještě nejsou uložené. */
+    private final List<Uloziste.Karta> prolistovane = new ArrayList<>();
+    /** Widget ještě neukazuje, co se tu prolistovalo. */
+    private boolean prekreslitWidget;
+    private boolean iProlistovane;
 
     /** Otevře obrazovku rovnou na záložce. */
     static Intent zamer(Context ctx, String zalozka) {
@@ -84,9 +105,28 @@ public final class CelaObrazovkaActivity extends Activity {
         cteni = findViewById(R.id.cela); // na celé obrazovce je místo zvětšení čtení nahlas
         cteni.setOnClickListener(v -> prepniCteni());
         // jen tady: widget vodorovné posouvání neumí, proto záložky nejsou ve společném rozvržení
-        View pas = getLayoutInflater().inflate(R.layout.zalozky, (ViewGroup) koren, false);
-        ((ViewGroup) koren).addView(pas, 1);
+        // jsou až pod zprávami, aby na ně dosáhl palec, výběr webu je hned nad nimi
+        weby = (Spinner) getLayoutInflater().inflate(R.layout.weby, (ViewGroup) koren, false);
+        ((ViewGroup) koren).addView(weby);
+        pas = getLayoutInflater().inflate(R.layout.zalozky, (ViewGroup) koren, false);
+        ((ViewGroup) koren).addView(pas);
         zalozky = pas.findViewById(R.id.zalozky);
+        posuv = pas.findViewById(R.id.posuv);
+        posuv.setOnScrollChangeListener((v, x, y, stareX, stareY) -> ukazSipky());
+        zalozky.addOnLayoutChangeListener((v, a, b, c, d, e, f, g, h) -> v.post(this::ukazSipky));
+        pas.findViewById(R.id.sipkaVlevo).setOnClickListener(v -> posuv.smoothScrollBy(-posuv.getWidth(), 0));
+        pas.findViewById(R.id.sipkaVpravo).setOnClickListener(v -> posuv.smoothScrollBy(posuv.getWidth(), 0));
+        weby.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> l, View v, int i, long id) {
+                // hlásí se i nastavení z kódu, a to až po překreslení, kdy už může být otevřená jiná záložka
+                if (Weby.jeWeb(zalozka) && !kodyWebu.get(i).equals(zalozka)) otevriZalozku(kodyWebu.get(i));
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> l) {
+            }
+        });
         if (ulozeno != null) zalozka = ulozeno.getString(ZALOZKA, VSE);
         else if (getIntent().hasExtra(ZALOZKA)) zalozka = getIntent().getStringExtra(ZALOZKA);
         findViewById(R.id.nastaveni).setOnClickListener(v -> startActivity(new Intent(this, NastaveniActivity.class)));
@@ -97,13 +137,11 @@ public final class CelaObrazovkaActivity extends Activity {
         seznam = findViewById(R.id.seznam);
         seznam.setEmptyView(findViewById(R.id.prazdno));
         seznam.setAdapter(karty);
+        seznam.setOnScrollListener(new Listovani());
         seznam.setOnItemClickListener((l, v, i, id) -> OtevriActivity.otevri(this, karty.getItem(i).id, karty.getItem(i).odkaz));
-        int okraj = seznam.getPaddingBottom();
         koren.setOnApplyWindowInsetsListener((v, i) -> {
             Insets o = i.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-            v.setPadding(o.left, o.top, o.right, 0);
-            // karty projíždějí až k dolnímu okraji displeje, jen poslední se zastaví nad systémovou lištou
-            seznam.setPaddingRelative(seznam.getPaddingStart(), 0, seznam.getPaddingEnd(), okraj + o.bottom);
+            v.setPadding(o.left, o.top, o.right, o.bottom);
             return WindowInsets.CONSUMED;
         });
         ObnovaJob.naplanuj(this); // obnovovat i bez widgetu na ploše
@@ -149,6 +187,9 @@ public final class CelaObrazovkaActivity extends Activity {
     @Override
     protected void onStop() {
         if (zobrazena == this) zobrazena = null;
+        ulozProlistovane();
+        if (prekreslitWidget) ZpravyWidget.prekresli(this);
+        prekreslitWidget = false;
         super.onStop();
     }
 
@@ -160,6 +201,7 @@ public final class CelaObrazovkaActivity extends Activity {
 
     private void ukaz(String stav) {
         if (isDestroyed()) return;
+        ulozProlistovane(); // než se karty znovu načtou
         ((TextView) findViewById(R.id.stav)).setText(stav);
         // nahoře se ukážou nové zprávy, jinak zůstane na místě karta, kterou má uživatel před sebou
         String ctena = null;
@@ -170,6 +212,7 @@ public final class CelaObrazovkaActivity extends Activity {
             posun = prvni.getTop();
         }
         Uloziste u = new Uloziste(this);
+        iProlistovane = u.iProlistovane();
         ukazZalozky(u);
         karty.nastav(u.zalozka(zalozka));
         if (ctena == null) {
@@ -181,16 +224,18 @@ public final class CelaObrazovkaActivity extends Activity {
         }
     }
 
-    /** Záložky podle nastavení. Když je z čeho vybírat jen Vše a jedna rubrika, neukazují se. */
+    /** Záložky podle nastavení. Když je z čeho vybírat jen Vše a jedna rubrika nebo web, neukazují se. */
     private void ukazZalozky(Uloziste u) {
         Map<String, String> nazvy = new LinkedHashMap<>();
+        ukazWeby(u);
         nazvy.put(VSE, "Vše");
-        for (String[] r : Zpravy.RUBRIKY) if (u.rubriky().contains(r[0])) nazvy.put(r[0], r[1]);
-        for (String t : Uloziste.radky(u.temata())) nazvy.put(Zpravy.TEMA + t, t);
-        if (!u.weby().isBlank()) nazvy.put(Weby.KOD, "Moje weby");
+        for (String[] r : Zpravy.RUBRIKY) if (u.rubriky().contains(r[0])) nazvy.put(r[0], r[2]);
+        for (String t : Uloziste.radky(u.temata())) nazvy.put(Zpravy.TEMA + t, Tema.nazev(t));
+        if (!kodyWebu.isEmpty()) nazvy.put(Weby.KOD, "Weby");
         if (!u.ulozene().isEmpty() || zalozka.equals(ULOZENE)) nazvy.put(ULOZENE, "Uložené");
-        if (!nazvy.containsKey(zalozka)) zalozka = VSE; // rubrika se mezitím v nastavení vypnula
-        ((View) zalozky.getParent()).setVisibility(nazvy.size() > 2 ? View.VISIBLE : View.GONE);
+        if (!nazvy.containsKey(zalozka) && !kodyWebu.contains(zalozka)) zalozka = VSE; // rubrika se mezitím v nastavení vypnula
+        weby.setVisibility(Weby.jeWeb(zalozka) && kodyWebu.size() > 2 ? View.VISIBLE : View.GONE);
+        pas.setVisibility(nazvy.size() > 2 || kodyWebu.size() > 2 ? View.VISIBLE : View.GONE);
         ((TextView) findViewById(R.id.prazdno)).setText(zalozka.equals(VSE) ? R.string.prazdno
             : zalozka.equals(ULOZENE) ? R.string.prazdne_ulozene : R.string.prazdna_zalozka);
         if (!new ArrayList<>(nazvy.keySet()).equals(zalozky.getTag())) {
@@ -199,7 +244,13 @@ public final class CelaObrazovkaActivity extends Activity {
             for (Map.Entry<String, String> n : nazvy.entrySet()) {
                 TextView t = (TextView) getLayoutInflater().inflate(R.layout.zalozka, zalozky, false);
                 t.setText(n.getValue());
+                t.setCompoundDrawablesRelativeWithIntrinsicBounds(0, ikona(n.getKey()), 0, 0);
+                String nazev = Zpravy.nazevZalozky(n.getKey());
+                t.setTooltipText(nazev.equals(n.getKey()) ? n.getValue() : nazev); // podržením celý název
+                t.setContentDescription(t.getTooltipText());
                 t.setTag(n.getKey());
+                t.setMinWidth(sirkaZalozky(nazvy.size()));
+                t.setMaxWidth(sirkaZalozky(nazvy.size())); // když se vejdou všechny, rozdělí si celou šířku
                 t.setOnClickListener(v -> otevriZalozku(n.getKey()));
                 zalozky.addView(t);
             }
@@ -207,11 +258,59 @@ public final class CelaObrazovkaActivity extends Activity {
         }
         for (int i = 0; i < zalozky.getChildCount(); i++) {
             View t = zalozky.getChildAt(i);
-            t.setSelected(zalozka.equals(t.getTag()));
+            t.setSelected(vPasu().equals(t.getTag()));
         }
     }
 
+    /** Na šířku telefonu se vejde {@link #ZALOZEK} záložek. Když je jich víc, tak o jednu míň a šipka. */
+    private int sirkaZalozky(int pocet) {
+        int sirka = getResources().getDisplayMetrics().widthPixels - posuv.getPaddingLeft() - posuv.getPaddingRight();
+        int dil = pocet <= ZALOZEK ? sirka / ZALOZEK : (sirka - getResources().getDimensionPixelSize(R.dimen.sipka)) / (ZALOZEK - 1);
+        return Math.min(dil, getResources().getDimensionPixelSize(R.dimen.radek)); // na šířku a na tabletu
+    }
+
+    private void ukazSipky() {
+        pas.findViewById(R.id.sipkaVlevo).setVisibility(posuv.canScrollHorizontally(-1) ? View.VISIBLE : View.GONE);
+        pas.findViewById(R.id.sipkaVpravo).setVisibility(posuv.canScrollHorizontally(1) ? View.VISIBLE : View.GONE);
+    }
+
+    private static int ikona(String zalozka) {
+        return switch (zalozka) {
+            case VSE -> R.drawable.ic_zalozka_vse;
+            case ULOZENE -> R.drawable.ic_zalozka_ulozene;
+            case Weby.KOD -> R.drawable.ic_zalozka_weby;
+            case "HLAVNI" -> R.drawable.ic_zalozka_hlavni;
+            case "NATION" -> R.drawable.ic_zalozka_cesko;
+            case "WORLD" -> R.drawable.ic_zalozka_svet;
+            case "BUSINESS" -> R.drawable.ic_zalozka_byznys;
+            case "TECHNOLOGY" -> R.drawable.ic_zalozka_tech;
+            case "SPORTS" -> R.drawable.ic_zalozka_sport;
+            case "SCIENCE" -> R.drawable.ic_zalozka_veda;
+            case "ENTERTAINMENT" -> R.drawable.ic_zalozka_kultura;
+            default -> R.drawable.ic_zalozka_tema;
+        };
+    }
+
+    /** Nabídka pro záložku Moje weby: všechny dohromady, každá kategorie a každý web zvlášť. Bez webů je prázdná. */
+    private void ukazWeby(Uloziste u) {
+        Map<String, String> nazvy = new LinkedHashMap<>(), nabidka = u.nabidkaWebu();
+        if (!nabidka.isEmpty()) nazvy.put(Weby.KOD, "Všechny weby");
+        nazvy.putAll(nabidka);
+        kodyWebu = new ArrayList<>(nazvy.keySet());
+        if (!new ArrayList<>(nazvy.entrySet()).equals(weby.getTag())) {
+            weby.setTag(new ArrayList<>(nazvy.entrySet()));
+            weby.setAdapter(new NabidkaWebu(kodyWebu, new ArrayList<>(nazvy.values())));
+        }
+        if (kodyWebu.contains(zalozka)) weby.setSelection(kodyWebu.indexOf(zalozka));
+    }
+
+    /** Kód otevřené záložky v pásu dole, kategorie a jednotlivé weby tam vlastní nemají. */
+    private String vPasu() {
+        return Weby.jeWeb(zalozka) ? Weby.KOD : zalozka;
+    }
+
     private void otevriZalozku(String kod) {
+        ulozProlistovane(); // stejná zpráva může být i v nové záložce
         zalozka = kod;
         Uloziste u = new Uloziste(this);
         ukazZalozky(u);
@@ -222,8 +321,45 @@ public final class CelaObrazovkaActivity extends Activity {
 
     /** Vybraná záložka má být vidět i s kouskem sousedních. */
     private void posunNaVybranou() {
-        View v = zalozky.findViewWithTag(zalozka);
+        View v = zalozky.findViewWithTag(vPasu());
         if (v != null) v.requestRectangleOnScreen(new Rect(-v.getWidth() / 2, 0, v.getWidth() * 3 / 2, 1));
+    }
+
+    private void ulozProlistovane() {
+        if (prolistovane.isEmpty()) return;
+        new Uloziste(this).oznacProlistovane(prolistovane);
+        prolistovane.clear();
+        prekreslitWidget = true;
+    }
+
+    /** Zapisuje zprávy, které při listování prstem odjedou nahoru z displeje, a na konci seznamu i ty poslední. */
+    private final class Listovani implements AbsListView.OnScrollListener {
+        private boolean prstem;
+        /** Co bylo nahoře při minulém posunu. Po obnově nebo změně záložky se počítá znovu, nové zprávy nahoře nikdo neviděl. */
+        private List<Uloziste.Karta> minule;
+        private int prvniMinule;
+
+        @Override
+        public void onScrollStateChanged(AbsListView l, int stav) {
+            prstem = stav != SCROLL_STATE_IDLE;
+            if (!prstem) ulozProlistovane();
+        }
+
+        @Override
+        public void onScroll(AbsListView l, int prvni, int videt, int celkem) {
+            if (prstem && minule == karty.karty && !zalozka.equals(ULOZENE)) {
+                boolean konec = videt > 0 && prvni + videt == celkem
+                    && l.getChildAt(videt - 1).getBottom() <= l.getHeight() - l.getPaddingBottom();
+                for (int i = prvniMinule; i < (konec ? celkem : prvni); i++) {
+                    Uloziste.Karta k = karty.getItem(i);
+                    if (k.prolistovana || !iProlistovane) continue;
+                    k.prolistovana = true; // zešedne, až se k ní uživatel vrátí
+                    prolistovane.add(k);
+                }
+            }
+            minule = karty.karty;
+            prvniMinule = prvni;
+        }
     }
 
     private void nactiObrazek(ImageView kam, String jmeno) {
@@ -240,6 +376,30 @@ public final class CelaObrazovkaActivity extends Activity {
                 if (jmeno.equals(kam.getTag())) kam.setImageBitmap(b);
             });
         });
+    }
+
+    /** Položky výběru webu. V rozbalené nabídce jsou kategorie tučně a jejich weby odsazené pod nimi. */
+    private final class NabidkaWebu extends ArrayAdapter<String> {
+        private final List<String> kody;
+
+        NabidkaWebu(List<String> kody, List<String> nazvy) {
+            super(CelaObrazovkaActivity.this, android.R.layout.simple_spinner_dropdown_item, nazvy);
+            this.kody = kody;
+        }
+
+        @Override
+        public View getDropDownView(int i, View v, ViewGroup rodic) {
+            TextView t = (TextView) super.getDropDownView(i, v, rodic);
+            SpannableString s = new SpannableString(getItem(i));
+            Object styl = null;
+            if (kody.get(i).startsWith(Weby.KATEGORIE)) styl = new StyleSpan(Typeface.BOLD);
+            else if (kody.subList(0, i).stream().anyMatch(k -> k.startsWith(Weby.KATEGORIE))) {
+                styl = new LeadingMarginSpan.Standard(getResources().getDimensionPixelSize(R.dimen.odsazeni));
+            }
+            if (styl != null) s.setSpan(styl, 0, s.length(), 0);
+            t.setText(s);
+            return t;
+        }
     }
 
     private final class Karty extends BaseAdapter {
@@ -283,11 +443,11 @@ public final class CelaObrazovkaActivity extends Activity {
             TextView perex = v.findViewById(R.id.perex);
             perex.setVisibility(k.perex.isEmpty() ? View.GONE : View.VISIBLE);
             perex.setText(k.perex);
-            perex.setTextColor(getColor(k.prectena ? R.color.text_precteny : R.color.text_vedlejsi));
+            perex.setTextColor(getColor(k.seda() ? R.color.text_precteny : R.color.text_vedlejsi));
             TextView titulek = v.findViewById(R.id.titulek);
             titulek.setText(k.titulek);
-            titulek.setTextColor(getColor(k.prectena ? R.color.text_precteny : R.color.text));
-            obrazek.setImageAlpha(k.prectena ? ZpravyWidget.PRECTENA_ALFA : 255);
+            titulek.setTextColor(getColor(k.seda() ? R.color.text_precteny : R.color.text));
+            obrazek.setImageAlpha(k.seda() ? ZpravyWidget.PRECTENA_ALFA : 255);
             ((TextView) v.findViewById(R.id.zdroj)).setText(ZpravyWidget.zdroj(k));
             TextView jinde = v.findViewById(R.id.jinde);
             jinde.setVisibility(k.jinde.isEmpty() ? View.GONE : View.VISIBLE);

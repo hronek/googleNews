@@ -1,15 +1,46 @@
 <?xml version="1.0" encoding="utf-8"?>
-<HorizontalScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content"
-    android:clipToPadding="false"
-    android:paddingStart="10dp"
-    android:paddingEnd="4dp"
-    android:paddingBottom="8dp"
-    android:scrollbars="none">
+    android:layout_height="60dp">
 
-    <LinearLayout
-        android:id="@+id/zalozky"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content" />
-</HorizontalScrollView>
+    <HorizontalScrollView
+        android:id="@+id/posuv"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clipToPadding="false"
+        android:fillViewport="true"
+        android:paddingStart="3dp"
+        android:paddingTop="4dp"
+        android:paddingEnd="3dp"
+        android:paddingBottom="4dp"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:id="@+id/zalozky"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content" />
+    </HorizontalScrollView>
+
+    <ImageView
+        android:id="@+id/sipkaVlevo"
+        android:layout_width="@dimen/sipka"
+        android:layout_height="match_parent"
+        android:layout_gravity="start"
+        android:background="@color/pozadi"
+        android:contentDescription="Předchozí záložky"
+        android:rotation="180"
+        android:scaleType="center"
+        android:src="@drawable/ic_sipka"
+        android:visibility="gone" />
+
+    <ImageView
+        android:id="@+id/sipkaVpravo"
+        android:layout_width="@dimen/sipka"
+        android:layout_height="match_parent"
+        android:layout_gravity="end"
+        android:background="@color/pozadi"
+        android:contentDescription="Další záložky"
+        android:scaleType="center"
+        android:src="@drawable/ic_sipka"
+        android:visibility="gone" />
+</FrameLayout>
